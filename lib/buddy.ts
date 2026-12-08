@@ -1,0 +1,583 @@
+import { normalizeAnswer } from "./answers";
+
+/**
+ * There is no wrong-answer cap. A miss never skips the question, reveals a result,
+ * or ends the chat. The next prompt only gets smaller.
+ */
+export const PRACTICE_SET_MIN = 2;
+export const PRACTICE_SET_MAX = 3;
+
+/** Model guide may run for early misses; later misses stay on local ladder. */
+export const GUIDE_MODEL_MAX_ATTEMPT = 2;
+/** Soft cap for settleGuide / settlePractice accepting model text (chars). */
+export const GUIDE_MODEL_MAX_CHARS = 200;
+
+export const SAFE_PROMPTS = [
+  "先分清已知同所求——點解？唔分清就唔知揀邊種運算。條題畀咗咩、要你求咩？",
+  "試下用香港小學術語講呢一步做咩，再講一句點解要咁做。你會點講？",
+  "檢查準則都有道理：例如餘數要細過除數——點解？你會點檢查自己啱唔啱？",
+] as const;
+
+export const PRIMARY_GRADES = ["P1", "P2", "P3", "P4", "P5", "P6"] as const;
+export type PrimaryGrade = (typeof PRIMARY_GRADES)[number];
+
+export const GRADE_LABEL: Record<PrimaryGrade, string> = {
+  P1: "小一",
+  P2: "小二",
+  P3: "小三",
+  P4: "小四",
+  P5: "小五",
+  P6: "小六",
+};
+
+export const BUDDY_NAME = "樂樂";
+export const GRADE_ASK = "未睇到你讀幾年級。你而家讀邊一級？小一、小二、小三、小四、小五，定小六？撳一個大掣話我知。";
+export const PRACTICE_CHEER = "你做到呢題喇，好叻。";
+/** After a correct answer, invite another similar question or a new photo. Never a hard stop. */
+export const CONTINUE_INVITE = "你做到呢題喇，好叻。想再做多一題同類，定係影一題新嘅繼續？";
+/** True session goodbye — only after bye / real finish, never mid-guide. */
+export const SESSION_CLOSE = "你做到喇，好叻。再有困難先搵我啦。";
+export const PHOTO_INVITE = "我暫時出唔到新嘅同類題。你可以再試一次，或者影一題新嘅繼續。";
+export const NO_PRACTICE_LINE = "我暫時出唔到類似題。想再試一次出題，定係影一題新嘅繼續？";
+export const ENCOURAGEMENT = PRACTICE_CHEER;
+
+export type PracticeItem = {
+  prompt: string;
+  answer: string;
+  accept: string[];
+  hint: string;
+  /** Server-sealed answer. The client never sees the plain answer. */
+  sealed?: string;
+};
+
+export type BuddyPlan = {
+  questionText: string;
+  /** Set only when the photo showed the grade, or the child picked one. */
+  grade: PrimaryGrade | null;
+  gradeConfident: boolean;
+  prompts: string[];
+  hints: string[];
+  answer: string;
+  accept: string[];
+  why: string;
+  practices: PracticeItem[];
+  /** Server-sealed answer, accept and why. */
+  sealed?: string;
+};
+
+export type BuddyReply = {
+  reply: string;
+  reveal: boolean;
+  correct: boolean;
+};
+
+export type PracticeReply = {
+  reply: string;
+  reveal: boolean;
+  correct: boolean;
+  /** The child answered this practice item correctly, so the next one may open. */
+  advance: boolean;
+  /** The queued set is finished. The reply invites another question instead of ending. */
+  done: boolean;
+};
+
+/** Remove LaTeX / markdown marks so the child (and TTS) only sees plain words. */
+export function plainText(value: string): string {
+  return value
+    .replace(/\\[()[\]]/g, "")
+    .replace(/\$\$?([^$]*)\$\$?/g, "$1")
+    .replace(/\$/g, "")
+    .replace(/\\(?:div)\b/g, "÷")
+    .replace(/\\(?:times)\b/g, "×")
+    .replace(/\\(?:text|mathrm|mathbf)\{([^}]*)\}/g, "$1")
+    .replace(/\\frac\{([^}]*)\}\{([^}]*)\}/g, "$1/$2")
+    .replace(/\*\*|__|`+/g, "")
+    .replace(/^#+\s*/gm, "")
+    .replace(/[ \t]{2,}/g, " ")
+    .trim();
+}
+
+/** HK primary long division starts from the highest place, never 個位. */
+export function fixDivisionOrder(value: string): string {
+  return value
+    .replace(/由個位(開始|起|嗰度)?/g, "由最高位（例如十位或百位）開始")
+    .replace(/從個位(開始)?/g, "由最高位（例如十位或百位）開始")
+    .replace(/先除個位/g, "先除最高位");
+}
+
+export function cleanModelText(value: string): string {
+  return fixDivisionOrder(plainText(value));
+}
+
+function cleaned(value: unknown): string {
+  return typeof value === "string" ? cleanModelText(value) : "";
+}
+
+function cleanedList(value: unknown, max: number): string[] {
+  if (!Array.isArray(value)) return [];
+  const seen = new Set<string>();
+  const lines: string[] = [];
+  for (const entry of value) {
+    const text = cleaned(entry);
+    if (!text || seen.has(text)) continue;
+    seen.add(text);
+    lines.push(text);
+    if (lines.length >= max) break;
+  }
+  return lines;
+}
+
+const GRADE_ALIASES: Record<string, PrimaryGrade> = {
+  P1: "P1",
+  "P.1": "P1",
+  小一: "P1",
+  一年級: "P1",
+  P2: "P2",
+  "P.2": "P2",
+  小二: "P2",
+  二年級: "P2",
+  P3: "P3",
+  "P.3": "P3",
+  小三: "P3",
+  三年級: "P3",
+  P4: "P4",
+  "P.4": "P4",
+  小四: "P4",
+  四年級: "P4",
+  P5: "P5",
+  "P.5": "P5",
+  小五: "P5",
+  五年級: "P5",
+  P6: "P6",
+  "P.6": "P6",
+  小六: "P6",
+  六年級: "P6",
+};
+
+export function normalizeGrade(value: unknown): PrimaryGrade | null {
+  const text = cleaned(value).toUpperCase().replace(/\s/g, "");
+  const alias = GRADE_ALIASES[text] ?? GRADE_ALIASES[cleaned(value).replace(/\s/g, "")];
+  return alias ?? null;
+}
+
+/** A grade counts only when the model says it is sure, or a saved plan already stored one. */
+export function gradeFromRecord(record: Record<string, unknown>): PrimaryGrade | null {
+  const grade = normalizeGrade(record.grade);
+  if (!grade || record.gradeConfident !== true) return null;
+  return grade;
+}
+
+/**
+ * A guide leaks when it contains the full answer phrase.
+ * A short number that is already inside the question does not count, unless the line is stating the answer.
+ */
+function answerPhrase(value: string): string {
+  return normalizeAnswer(value).replace(/[係是為]/g, "");
+}
+
+export function guideLeaksAnswer(text: string, answer: string, questionText: string): boolean {
+  const phrase = answerPhrase(answer);
+  if (!phrase) return false;
+  const hay = answerPhrase(text);
+  if (!hay.includes(phrase)) return false;
+  const shortToken = phrase.length <= 2 || /^\d{1,3}$/.test(phrase);
+  const alreadyInQuestion = answerPhrase(questionText).includes(phrase);
+  if (shortToken && alreadyInQuestion) return /答案/.test(text);
+  return true;
+}
+
+function numbers(value: string): string[] {
+  return (value.normalize("NFKC").match(/\d+(?:\.\d+)?/g) ?? []).map((n) => n.replace(/^0+(?=\d)/, ""));
+}
+
+/** Any number in the answer that is not already in the question counts as a leak when it shows up. */
+export function guideLeaksResult(text: string, answer: string, questionText: string): boolean {
+  if (guideLeaksAnswer(text, answer, questionText)) return true;
+  const inQuestion = new Set(numbers(questionText));
+  const inText = new Set(numbers(text));
+  return numbers(answer).some((n) => !inQuestion.has(n) && inText.has(n));
+}
+
+export function sanitizeGuides(prompts: string[], answer: string, questionText: string): string[] {
+  const kept = prompts.filter((prompt) => prompt.trim() && !guideLeaksResult(prompt, answer, questionText));
+  if (kept.length >= 2) return kept.slice(0, 5);
+  const padded = [...kept];
+  for (const extra of SAFE_PROMPTS) {
+    if (padded.length >= 4) break;
+    if (!padded.includes(extra)) padded.push(extra);
+  }
+  return padded.slice(0, 5);
+}
+
+export function buddyFromModel(raw: unknown): BuddyPlan | null {
+  if (typeof raw !== "object" || raw === null) return null;
+  const record = raw as Record<string, unknown>;
+  const questionText = cleaned(record.questionText);
+  const answer = cleaned(record.answer);
+  if (!questionText || !answer) return null;
+  const prompts = sanitizeGuides(cleanedList(record.prompts, 6), answer, questionText);
+  if (prompts.length < 2) return null;
+  if (prompts.some((prompt) => guideLeaksResult(prompt, answer, questionText))) return null;
+  const hints = cleanedList(record.hints, 4).filter((hint) => !guideLeaksResult(hint, answer, questionText));
+  const grade = gradeFromRecord(record);
+  return {
+    questionText,
+    grade,
+    gradeConfident: grade !== null,
+    prompts,
+    hints: hints.length > 0 ? hints : ["試下講你見到嘅數字，再諗下一步。"],
+    answer,
+    accept: cleanedList(record.accept, 8),
+    why: cleaned(record.why),
+    practices: practicesFromRecord(record, questionText),
+  };
+}
+
+const SAFE_PRACTICE_HINT = "再睇清楚條題要你求咩。";
+
+/** One similar question. The prompt the child sees must not already state its answer. */
+export function practiceFromRecord(value: unknown, questionText: string): PracticeItem | null {
+  if (typeof value !== "object" || value === null) return null;
+  const record = value as Record<string, unknown>;
+  const prompt = cleaned(record.prompt);
+  const answer = cleaned(record.answer);
+  if (!prompt || !answer) return null;
+  if (answerPhrase(prompt) === answerPhrase(questionText)) return null;
+  if (guideLeaksAnswer(prompt, answer, prompt)) return null;
+  const hint = cleaned(record.hint);
+  return {
+    prompt,
+    answer,
+    accept: cleanedList(record.accept, 8),
+    hint: hint && !guideLeaksResult(hint, answer, prompt) ? hint : SAFE_PRACTICE_HINT,
+  };
+}
+
+export function practicesFromRecord(record: Record<string, unknown>, questionText: string): PracticeItem[] {
+  const raw = Array.isArray(record.practices) ? record.practices : record.practice ? [record.practice] : [];
+  const items: PracticeItem[] = [];
+  for (const entry of raw) {
+    const item = practiceFromRecord(entry, questionText);
+    if (!item) continue;
+    if (items.some((existing) => answerPhrase(existing.prompt) === answerPhrase(item.prompt))) continue;
+    items.push(item);
+    if (items.length >= PRACTICE_SET_MAX) break;
+  }
+  return items;
+}
+
+export function dedupePractices(items: PracticeItem[]): PracticeItem[] {
+  const kept: PracticeItem[] = [];
+  for (const item of items) {
+    if (!item.prompt.trim() || !(item.answer.trim() || item.sealed)) continue;
+    if (kept.some((existing) => answerPhrase(existing.prompt) === answerPhrase(item.prompt))) continue;
+    kept.push(item);
+    if (kept.length >= PRACTICE_SET_MAX) break;
+  }
+  return kept;
+}
+
+const PRACTICE_ORDINAL = ["第一", "第二", "第三"] as const;
+
+export function practiceInvite(item: PracticeItem, index = 1, total = 1): string {
+  if (total <= 1) return `用同樣嘅方法，試吓呢題：${item.prompt}`;
+  const label = PRACTICE_ORDINAL[index - 1] ?? `第 ${index}`;
+  return `${label}題，用同樣嘅方法試吓：${item.prompt}`;
+}
+
+export function successLine(): string {
+  return PRACTICE_CHEER;
+}
+
+export function closeLine(): string {
+  return SESSION_CLOSE;
+}
+
+function practicePlan(item: PracticeItem): BuddyPlan {
+  const hint = item.hint.trim() || SAFE_PRACTICE_HINT;
+  return {
+    questionText: item.prompt,
+    grade: null,
+    gradeConfident: false,
+    prompts: [SAFE_PROMPTS[0], hint, SAFE_PROMPTS[0], SAFE_PROMPTS[1], SAFE_PROMPTS[2]],
+    hints: [hint],
+    answer: item.answer,
+    accept: item.accept,
+    why: "",
+    practices: [],
+  };
+}
+
+export function nextPracticeReply(
+  item: PracticeItem,
+  attemptsSoFar: number,
+  kidText: string,
+  askAnswer: boolean,
+  isLast = false,
+): PracticeReply {
+  const plan = practicePlan(item);
+  const asked = askAnswer || asksForAnswer(kidText);
+  const correct = !asked && answerMatches(plan, kidText);
+  if (correct) {
+    return {
+      reply: isLast ? CONTINUE_INVITE : PRACTICE_CHEER,
+      reveal: false,
+      correct: true,
+      advance: true,
+      done: isLast,
+    };
+  }
+  const reply = guideText(plan, attemptsSoFar, kidText, asked);
+  return { reply, reveal: false, correct: false, advance: false, done: false };
+}
+
+export function settlePractice(
+  item: PracticeItem,
+  attemptsSoFar: number,
+  kidText: string,
+  modelText: string,
+  isLast = false,
+): PracticeReply {
+  const local = nextPracticeReply(item, attemptsSoFar, kidText, false, isLast);
+  if (local.done || local.advance || local.correct) return local;
+  const model = cleanModelText(modelText);
+  if (!model || givesUp(model) || model.length > GUIDE_MODEL_MAX_CHARS) return local;
+  if (guideLeaksResult(model, item.answer, item.prompt)) return local;
+  return { ...local, reply: model, reveal: false, correct: false, advance: false, done: false };
+}
+
+/** Offline stand-in when the gateway cannot mint a similar question. */
+export function localPractice(questionText: string, answer: string, offset = 0): PracticeItem | null {
+  const step = Math.max(0, Math.floor(offset));
+  const plus = questionText.match(/(\d+)\s*[+＋]\s*(\d+)/);
+  if (plus) {
+    const left = Number(plus[1]) + 1 + step;
+    const right = Number(plus[2]) + 2 + step;
+    return practiceFromRecord(
+      { prompt: `${left}＋${right}＝？`, answer: String(left + right), accept: [], hint: "兩個數加埋就得。" },
+      questionText,
+    );
+  }
+  const minus = questionText.match(/(\d+)\s*[-－−]\s*(\d+)/);
+  if (minus) {
+    const left = Number(minus[1]) + 3 + step;
+    const right = Number(minus[2]) + 1;
+    if (left > right) {
+      return practiceFromRecord(
+        { prompt: `${left}－${right}＝？`, answer: String(left - right), accept: [], hint: "由大數減去細數。" },
+        questionText,
+      );
+    }
+  }
+  const times = questionText.match(/(\d+)\s*[×x*＊]\s*(\d+)/i);
+  if (times) {
+    const left = Number(times[1]) + 1 + step;
+    const right = Number(times[2]);
+    return practiceFromRecord(
+      { prompt: `${left}×${right}＝？`, answer: String(left * right), accept: [], hint: "幾個幾，加幾次都得。" },
+      questionText,
+    );
+  }
+  const divided = questionText.match(/(\d+)\s*[÷/]\s*(\d+)/);
+  if (divided && /商|餘/.test(answer)) {
+    const divisor = Number(divided[2]);
+    const dividend = Number(divided[1]) + divisor * (1 + step);
+    if (divisor > 1 && dividend > divisor) {
+      const quotient = Math.floor(dividend / divisor);
+      const remainder = dividend % divisor;
+      return practiceFromRecord(
+        {
+          prompt: `計算：${dividend}÷${divisor}＝？寫出商同餘數。`,
+          answer: `商 ${quotient}，餘數 ${remainder}`,
+          accept: [`${quotient}……${remainder}`],
+          hint: "先搵商，再睇剩低幾多。可以寫成「……」。",
+        },
+        questionText,
+      );
+    }
+  }
+  return null;
+}
+
+export function localPracticeSet(questionText: string, answer: string, count = PRACTICE_SET_MAX): PracticeItem[] {
+  const items: PracticeItem[] = [];
+  for (let offset = 0; offset < 6 && items.length < count; offset += 1) {
+    const item = localPractice(questionText, answer, offset);
+    if (!item) continue;
+    if (items.some((existing) => existing.prompt === item.prompt)) continue;
+    items.push(item);
+  }
+  return items;
+}
+
+/** One new similar question, skipping prompts the child has already seen. */
+export function freshPractice(questionText: string, answer: string, seen: PracticeItem[]): PracticeItem | null {
+  const seenKeys = new Set(seen.map((item) => promptKey(item.prompt)));
+  for (let offset = 0; offset < 12; offset += 1) {
+    const item = localPractice(questionText, answer, offset);
+    if (!item || seenKeys.has(promptKey(item.prompt))) continue;
+    return item;
+  }
+  return null;
+}
+
+export function isGuidablePlan(plan: BuddyPlan | null | undefined): plan is BuddyPlan {
+  if (!plan) return false;
+  return Boolean(
+    plan.questionText.trim() &&
+      (plan.answer.trim() || plan.sealed) &&
+      plan.prompts.length >= 2 &&
+      plan.prompts.every((prompt) => !guideLeaksResult(prompt, plan.answer, plan.questionText)),
+  );
+}
+
+function acceptedForms(plan: BuddyPlan): string[] {
+  return [plan.answer, ...plan.accept].map((value) => normalizeAnswer(value)).filter(Boolean);
+}
+
+export function answerMatches(plan: BuddyPlan, kidText: string): boolean {
+  const given = normalizeAnswer(kidText);
+  if (!given) return false;
+  return acceptedForms(plan).some((expected) => given === expected || (expected.length >= 2 && given.includes(expected)));
+}
+
+function asksForAnswer(text: string): boolean {
+  return /答案|話我知|告訴我|我想知|直接講/.test(text);
+}
+
+function seemsLost(text: string): boolean {
+  return /唔知|唔明|唔識|不懂|不知道|不清楚|唔清楚|不會|唔會|點算|幫我|冇頭緒|無頭緒/.test(text);
+}
+
+function givesUp(text: string): boolean {
+  return /再有困難|遲啲再諗|跳過|下一題|我哋完|到此|拜拜/.test(text);
+}
+
+/** Same prompt, ignoring spacing and punctuation, so a "new" question is actually new. */
+export function promptKey(value: string): string {
+  return answerPhrase(value);
+}
+
+function shallowSteps(questionText: string): string[] {
+  const steps = [
+    "先講你見到邊幾個數字——點解要先讀數字？因為要分清已知先至知點計。你見到邊幾個？",
+    "讀出第一個數字——點解由呢個開始？因為佢往往係總量或第一個已知。係幾多？",
+    "跟住下一個數字係幾多——點解要兩個都分清？唔齊就揀唔到運算。",
+  ];
+  if (/[÷/]|除/.test(questionText)) {
+    steps.push("呢題要用除法把總量分成每份一樣大——點解唔用加減？邊個係被除數、邊個係除數？");
+    steps.push("直式由最高位開始——點解唔由個位起？你會先望邊一位？");
+    steps.push("餘數一定細過除數——點解？你會點檢查分得完未？");
+  } else if (/[×x*＊]|乘/.test(questionText)) {
+    steps.push("乘係幾個幾合埋——點解唔用加多次？你覺得係幾個幾？");
+  } else if (/[+＋]|加/.test(questionText)) {
+    steps.push("加係把兩個數合埋——點解？你會合埋邊兩個？");
+  } else if (/[-－−]|減/.test(questionText)) {
+    steps.push("減係由大數減去細數——點解？邊個數大啲？");
+  } else {
+    steps.push("要先揀運算——點解？唔揀就唔知點計。係加、減、乘，定除？");
+  }
+  steps.push(
+    "條題最後要你求出咩——點解要先知所求？用幾個字講就得。",
+    "而家只做第一步——點解唔一次做晒？一步啱先至穩。你會先做邊一步？",
+    "用一個詞話我知：加、減、乘，定除——點解揀呢種？",
+    "望住條題，讀出第一個數字——點解先讀佢？",
+    "再讀出下一個數字——點解兩個都要？",
+    "條題有冇加號、減號、乘號，定除號——點解符號話你知運算？",
+    "你覺得條題要你計一個數，定寫兩樣嘢——點解？",
+  );
+  return steps;
+}
+
+function uniqueLines(lines: string[], answer: string, questionText: string): string[] {
+  const seen = new Set<string>();
+  const kept: string[] = [];
+  for (const line of lines) {
+    const text = line.trim();
+    if (!text || seen.has(text) || guideLeaksResult(text, answer, questionText)) continue;
+    seen.add(text);
+    kept.push(text);
+  }
+  return kept;
+}
+
+/** Planned prompts first, then smaller questions. Each later line is easier to answer. */
+function guideLadder(plan: BuddyPlan): string[] {
+  const seeded = uniqueLines(
+    [...plan.prompts.slice(1), ...plan.hints, ...shallowSteps(plan.questionText)],
+    plan.answer,
+    plan.questionText,
+  );
+  return seeded.length > 0 ? seeded : [...SAFE_PROMPTS];
+}
+
+function guideLineAt(ladder: string[], depth: number): string {
+  if (ladder.length === 0) return SAFE_PROMPTS[1];
+  const index = Math.max(0, Math.floor(depth));
+  if (index < ladder.length) return ladder[index] ?? SAFE_PROMPTS[1];
+  const tail = ladder.slice(-Math.min(4, ladder.length));
+  let previous = ladder[ladder.length - 1] ?? SAFE_PROMPTS[1];
+  for (let cursor = ladder.length; cursor <= index; cursor += 1) {
+    let chosen = tail[cursor % tail.length] ?? previous;
+    if (chosen === previous) chosen = tail.find((line) => line !== previous) ?? chosen;
+    if (cursor === index) return chosen;
+    previous = chosen;
+  }
+  return previous;
+}
+
+function leadFor(depth: number, asked: boolean): string {
+  if (asked) return "我唔會直接講答案，我哋一齊諗。";
+  if (depth <= 0) return "差少少，唔緊要，再諗吓。";
+  if (depth === 1) return "再試一小步，你得嘅。";
+  return "我哋問淺少少。";
+}
+
+function guideDepth(attemptsSoFar: number, kidText: string, asked: boolean): number {
+  const base = Math.max(0, Math.floor(attemptsSoFar));
+  if (!asked && seemsLost(kidText)) return base + 1;
+  return base;
+}
+
+function guideText(plan: BuddyPlan, attemptsSoFar: number, kidText: string, asked: boolean): string {
+  const depth = guideDepth(attemptsSoFar, kidText, asked);
+  const line = guideLineAt(guideLadder(plan), depth);
+  const reply = `${leadFor(depth, asked)}${line}`;
+  if (guideLeaksResult(reply, plan.answer, plan.questionText)) return `${leadFor(depth, asked)}${SAFE_PROMPTS[0]}`;
+  return reply;
+}
+
+function praiseLine(): string {
+  return "你搵到喇，好叻！我哋用同一個方法試吓同類題。";
+}
+
+/** Keep asking until the answer is right. A miss only makes the next question smaller. */
+export function nextBuddyReply(plan: BuddyPlan, attemptsSoFar: number, kidText: string, askAnswer: boolean): BuddyReply {
+  const asked = askAnswer || asksForAnswer(kidText);
+  const correct = !asked && answerMatches(plan, kidText);
+  if (correct) return { reply: praiseLine(), reveal: true, correct: true };
+  return { reply: guideText(plan, attemptsSoFar, kidText, asked), reveal: false, correct: false };
+}
+
+/**
+ * A wrong answer always stays on the local ladder after early attempts.
+ * Model text may be kept for attemptCount 0–GUIDE_MODEL_MAX_ATTEMPT when still safe.
+ */
+export function settleGuide(plan: BuddyPlan, attemptsSoFar: number, kidText: string, modelText: string): BuddyReply {
+  const local = nextBuddyReply(plan, attemptsSoFar, kidText, false);
+  if (local.correct || local.reveal) return local;
+  const model = cleanModelText(modelText);
+  const lost = seemsLost(kidText);
+  if (
+    !model ||
+    attemptsSoFar > GUIDE_MODEL_MAX_ATTEMPT ||
+    lost ||
+    givesUp(model) ||
+    model.length > GUIDE_MODEL_MAX_CHARS ||
+    !/[？?]$/.test(model)
+  ) {
+    return local;
+  }
+  if (guideLeaksResult(model, plan.answer, plan.questionText)) return local;
+  return { reply: model, reveal: false, correct: false };
+}

@@ -1,0 +1,235 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import {
+  buddyFromModel,
+  closeLine,
+  CONTINUE_INVITE,
+  freshPractice,
+  GUIDE_MODEL_MAX_CHARS,
+  guideLeaksAnswer,
+  guideLeaksResult,
+  localPracticeSet,
+  nextBuddyReply,
+  nextPracticeReply,
+  SAFE_PROMPTS,
+  SESSION_CLOSE,
+  settleGuide,
+  successLine,
+} from "./buddy";
+
+const division = buddyFromModel({
+  questionText: "計算：23÷4＝？寫出商同餘數。",
+  prompts: ["23 同 4，你見到咩？", "條題想你寫出邊兩樣？", "你會先搵商，定先搵餘數？"],
+  hints: ["諗吓 4 的幾多倍接近 23，又未超過。"],
+  answer: "商 5，餘數 3",
+  accept: ["5……3"],
+  why: "4×5＝20，23−20＝3。",
+});
+
+test("a short number already in the question is not treated as giving the answer away", () => {
+  assert.equal(guideLeaksAnswer("你見到 3 同 4 嗎？", "3", "3+4＝？"), false);
+  assert.equal(guideLeaksAnswer("答案係 3。", "3", "3+4＝？"), true);
+});
+
+test("prompts that contain the answer are replaced with thinking questions", () => {
+  const plan = buddyFromModel({
+    questionText: "計算：23÷4＝？寫出商同餘數。",
+    prompts: ["答案係商 5，餘數 3。", "商係 5，餘數係 3。"],
+    hints: ["答案係商 5，餘數 3"],
+    answer: "商 5，餘數 3",
+    accept: [],
+    why: "4×5＝20。",
+  });
+  assert.ok(plan);
+  assert.deepEqual(plan.prompts, [...SAFE_PROMPTS]);
+  for (const line of [...plan.prompts, ...plan.hints]) {
+    assert.equal(line.includes("商 5"), false);
+    assert.equal(guideLeaksAnswer(line, plan.answer, plan.questionText), false);
+  }
+});
+
+test("wrong tries and requests stay questions; the answer is never said", () => {
+  assert.ok(division);
+  const replies = [];
+  for (let attempt = 0; attempt < 12; attempt += 1) {
+    const reply = nextBuddyReply(division, attempt, String(attempt), false);
+    assert.equal(reply.reveal, false);
+    assert.equal(reply.correct, false);
+    assert.equal(reply.reply.includes("答案係"), false);
+    assert.equal(/商 ?5|餘數 ?3|5……3|再有困難|遲啲再諗/.test(reply.reply), false);
+    replies.push(reply.reply);
+  }
+  for (let index = 1; index < replies.length; index += 1) {
+    assert.notEqual(replies[index], replies[index - 1]);
+  }
+  assert.match(replies[0] ?? "", /邊兩樣/);
+  assert.match(replies[6] ?? "", /問淺少少/);
+  assert.match(replies[6] ?? "", /點解|被除數|最高位|第一個數字|加、減、乘/);
+
+  const lost = nextBuddyReply(division, 0, "唔知", false);
+  assert.equal(lost.reveal, false);
+  assert.equal(lost.correct, false);
+  assert.notEqual(lost.reply, replies[0]);
+  assert.match(lost.reply, /先搵商|問淺少少|點解|被除數/);
+
+  const asked = nextBuddyReply(division, 0, "", true);
+  assert.equal(asked.reveal, false);
+  assert.equal(asked.reply.includes("答案係"), false);
+
+  const found = nextBuddyReply(division, 9, "5...3", false);
+  assert.equal(found.correct, true);
+  assert.equal(found.reveal, true);
+  assert.match(found.reply, /你搵到/);
+  assert.equal(/商 ?5|餘數 ?3|5……3/.test(found.reply), false);
+});
+
+test("a practice question that already states its answer is dropped", () => {
+  const plan = buddyFromModel({
+    questionText: "計算：23÷4＝？寫出商同餘數。",
+    prompts: ["23 同 4，你見到咩？", "條題想你寫出邊兩樣？"],
+    hints: ["諗吓 4 的幾多倍接近 23。"],
+    answer: "商 5，餘數 3",
+    accept: [],
+    why: "",
+    practice: { prompt: "答案係商 6，餘數 1。", answer: "商 6，餘數 1", accept: [], hint: "答案係商 6，餘數 1" },
+  });
+  assert.ok(plan);
+  assert.equal(plan.practices.length, 0);
+});
+
+test("a grade is kept only when the photo read is confident", () => {
+  const unsure = buddyFromModel({
+    questionText: "計算：23÷4＝？寫出商同餘數。",
+    prompts: ["23 同 4，你見到咩？", "條題想你寫出邊兩樣？"],
+    hints: ["諗吓 4 的幾多倍接近 23。"],
+    answer: "商 5，餘數 3",
+    accept: [],
+    why: "",
+    grade: "小三",
+    gradeConfident: false,
+  });
+  assert.equal(unsure?.grade, null);
+
+  const sure = buddyFromModel({
+    questionText: "計算：23÷4＝？寫出商同餘數。",
+    prompts: ["23 同 4，你見到咩？", "條題想你寫出邊兩樣？"],
+    hints: ["諗吓 4 的幾多倍接近 23。"],
+    answer: "商 5，餘數 3",
+    accept: [],
+    why: "",
+    grade: "三年級",
+    gradeConfident: true,
+  });
+  assert.equal(sure?.grade, "P3");
+  assert.equal(sure?.gradeConfident, true);
+});
+
+test("a correct practice answer cheers, and the last one invites another question", () => {
+  const line = successLine();
+  assert.equal(line.includes("？"), false);
+  assert.match(line, /好叻/);
+  assert.equal(line.includes("拜拜"), false);
+  assert.equal(line.includes("再有困難"), false);
+  assert.equal(CONTINUE_INVITE.includes("再有困難"), false);
+  assert.match(CONTINUE_INVITE, /再做多一題/);
+  assert.match(CONTINUE_INVITE, /影一題/);
+  const goodbye = closeLine();
+  assert.equal(goodbye, SESSION_CLOSE);
+  assert.match(goodbye, /再有困難先搵我啦/);
+});
+
+test("ten wrong practice answers never advance or reveal", () => {
+  const item = {
+    prompt: "計算：17÷5＝？寫出商同餘數。",
+    answer: "商 3，餘數 2",
+    accept: ["3……2"],
+    hint: "先搵商，再睇剩低幾多。",
+  };
+  const replies: string[] = [];
+  for (let attempt = 0; attempt < 10; attempt += 1) {
+    const reply = nextPracticeReply(item, attempt, String(attempt), false, true);
+    assert.equal(reply.correct, false);
+    assert.equal(reply.advance, false);
+    assert.equal(reply.done, false);
+    assert.equal(reply.reveal, false);
+    assert.equal(/商 ?3|餘數 ?2|3……2|再有困難|遲啲再諗/.test(reply.reply), false);
+    replies.push(reply.reply);
+  }
+  for (let index = 1; index < replies.length; index += 1) {
+    assert.notEqual(replies[index], replies[index - 1]);
+  }
+  assert.match(replies[4] ?? "", /問淺少少/);
+  const solved = nextPracticeReply(item, 10, "3...2", false, true);
+  assert.equal(solved.correct, true);
+  assert.equal(solved.advance, true);
+  assert.equal(solved.done, true);
+  assert.match(solved.reply, /再做多一題/);
+});
+
+test("a fresh practice question is not one the child already saw", () => {
+  const seen = localPracticeSet("8＋5＝？", "13");
+  const extra = freshPractice("8＋5＝？", "13", seen);
+  assert.ok(extra);
+  assert.equal(seen.some((item) => item.prompt === extra.prompt), false);
+  assert.equal(extra.prompt.includes(extra.answer), false);
+});
+
+test("offline practice makes two or three questions of the same type", () => {
+  const items = localPracticeSet("8＋5＝？", "13");
+  assert.equal(items.length >= 2 && items.length <= 3, true);
+  assert.equal(new Set(items.map((item) => item.prompt)).size, items.length);
+  for (const item of items) {
+    assert.equal(item.prompt.includes(item.answer), false);
+  }
+});
+
+test("an early model answer is replaced with a thinking prompt", () => {
+  assert.ok(division);
+  const settled = settleGuide(division, 0, "嗯", `答案係 ${division.answer}`);
+  assert.equal(settled.reveal, false);
+  assert.equal(settled.reply.includes(division.answer), false);
+});
+
+test("model text loses LaTeX and markdown, and long division starts from the highest place", async () => {
+  const { cleanModelText } = await import("./buddy");
+  assert.equal(cleanModelText("話我知 $9$ 除以 $8$ 嘅 **商**"), "話我知 9 除以 8 嘅 商");
+  assert.equal(cleanModelText("\\(91 \\div 8\\)"), "91 ÷ 8");
+  assert.equal(/由個位/.test(cleanModelText("用直式由個位開始除")), false);
+  assert.match(cleanModelText("用直式由個位開始除"), /最高位/);
+});
+
+test("SESSION_CLOSE is the hard-rule goodbye and CONTINUE_INVITE stays the offer-more line", () => {
+  assert.match(SESSION_CLOSE, /再有困難先搵我啦/);
+  assert.equal(SESSION_CLOSE.includes("再做多一題"), false);
+  assert.match(CONTINUE_INVITE, /再做多一題/);
+  assert.equal(CONTINUE_INVITE.includes("再有困難"), false);
+  assert.equal(closeLine(), SESSION_CLOSE);
+});
+
+test("SAFE_PROMPTS each mention a reason without leaking answer numbers", () => {
+  for (const line of SAFE_PROMPTS) {
+    assert.match(line, /點解/);
+    assert.equal(/商 ?5|餘數 ?3|5……3/.test(line), false);
+  }
+});
+
+test("settleGuide accepts a why-plus-ask model reply under the new length cap", () => {
+  assert.ok(division);
+  const model =
+    "呢題要用除法把總量分成每份一樣大——點解唔用加減？因為除法係平均分。直式會由最高位開始——點解？因為位值最大要先處理。你會先望邊一位？";
+  assert.equal(model.length <= GUIDE_MODEL_MAX_CHARS, true);
+  assert.match(model, /[？?]$/);
+  const settled = settleGuide(division, 1, "嗯", model);
+  assert.equal(settled.correct, false);
+  assert.equal(settled.reveal, false);
+  assert.equal(settled.reply, model);
+  assert.equal(/商 ?5|餘數 ?3/.test(settled.reply), false);
+});
+
+test("settleGuide rejects model text that states quotient or remainder not in the question", () => {
+  assert.ok(division);
+  const leaked = settleGuide(division, 0, "嗯", "商係 5，餘數係 3，啱唔啱？");
+  assert.equal(leaked.reveal, false);
+  assert.equal(/商 ?5|餘數 ?3/.test(leaked.reply), false);
+  assert.equal(guideLeaksResult("商係 5，餘數係 3。", division.answer, division.questionText), true);
+});

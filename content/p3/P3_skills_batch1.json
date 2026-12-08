@@ -1,0 +1,273 @@
+{
+  "product": "小學數學・逐題教練",
+  "version": "2026-10-20",
+  "grade": "P3",
+  "failLimit": 3,
+  "notes": "對齊 MVP 規格 Teach/Test 狀態機；繁中書面語；教育出版三上方向鬆散對齊，非抄錄課本",
+  "skills": [
+    {
+      "id": "p3-div-remainder",
+      "grade": "P3",
+      "strand": "數與代數",
+      "topic": "除法",
+      "skill": "有餘除法（商與餘數）",
+      "skillKey": "division_with_remainder",
+      "questionTypes": ["計算", "填充", "短應用題"],
+      "teachSteps": [
+        {
+          "step": 1,
+          "title": "先想可分成幾組",
+          "body": "除法係把一堆平均分成幾份，或每份有幾個。先問：被除數裏面有幾個除數？"
+        },
+        {
+          "step": 2,
+          "title": "商係「完整份數」",
+          "body": "商＝最多可以完整分成幾組（或不夠再分時停下）。例如 17÷5：5、10、15，最多 3 組，所以商係 3。"
+        },
+        {
+          "step": 3,
+          "title": "餘數係「剩下」",
+          "body": "餘數＝被除數 −（商 × 除數）。17−15＝2，所以 17÷5＝3……2。記住：餘數一定細過除數。"
+        },
+        {
+          "step": 4,
+          "title": "檢查",
+          "body": "用「商×除數＋餘數＝被除數」檢查。3×5＋2＝17，啱。"
+        }
+      ],
+      "reviewStepsShort": [
+        {
+          "step": 1,
+          "title": "快速複習",
+          "body": "商＝完整份數；餘數＝剩下，且餘數＜除數；檢查：商×除數＋餘數＝被除數。"
+        }
+      ],
+      "testItems": [
+        {
+          "id": "div-t1",
+          "questionType": "計算",
+          "prompt": "計算：23÷4＝？　寫出商同餘數。",
+          "answer": "商 5，餘數 3",
+          "accept": ["5……3", "5餘3", "商5餘3", "5...3"],
+          "explain": "4×5＝20，23−20＝3；餘數 3＜4。"
+        },
+        {
+          "id": "div-t2",
+          "questionType": "計算",
+          "prompt": "計算：35÷6＝？　寫出商同餘數。",
+          "answer": "商 5，餘數 5",
+          "accept": ["5……5", "5餘5", "商5餘5"],
+          "explain": "6×5＝30，35−30＝5；餘數 5＜6。"
+        },
+        {
+          "id": "div-t3",
+          "questionType": "填充",
+          "prompt": "□÷7＝4……2。方格裏應填邊個數？",
+          "answer": "30",
+          "accept": ["30"],
+          "explain": "被除數＝商×除數＋餘數＝4×7＋2＝30。"
+        },
+        {
+          "id": "div-t4",
+          "questionType": "短應用題",
+          "prompt": "有 29 粒糖，每人分 6 粒，最多可以分畀幾人？剩下幾粒？",
+          "answer": "4 人，剩 5 粒",
+          "accept": ["4人剩5", "4……5", "4人，5粒"],
+          "explain": "29÷6＝4……5，即 4 人，剩 5 粒。"
+        },
+        {
+          "id": "div-t5",
+          "questionType": "選擇",
+          "prompt": "邊項計算正確？\nA. 19÷5＝3……4\nB. 19÷5＝4……1\nC. 19÷5＝3……5\nD. 19÷5＝2……9",
+          "answer": "A",
+          "accept": ["A", "a", "3……4"],
+          "explain": "5×3＝15，19−15＝4；餘數 4＜5。B 餘數計錯；C 餘數唔細過除數；D 商太細。"
+        },
+        {
+          "id": "div-t6",
+          "questionType": "填充",
+          "prompt": "41÷8＝5……□。餘數係幾多？",
+          "answer": "1",
+          "accept": ["1"],
+          "explain": "8×5＝40，41−40＝1。"
+        }
+      ]
+    },
+    {
+      "id": "p3-weight-gkg",
+      "grade": "P3",
+      "strand": "度量",
+      "topic": "重量",
+      "skill": "克與千克換算及比較",
+      "skillKey": "mass_g_kg",
+      "questionTypes": ["填充", "選擇", "短應用題", "計算"],
+      "teachSteps": [
+        {
+          "step": 1,
+          "title": "單位",
+          "body": "較輕常用克（g），較重常用千克（kg）。記住：1 kg＝1000 g。"
+        },
+        {
+          "step": 2,
+          "title": "換算",
+          "body": "千克→克：×1000。例如 2 kg＝2000 g。克→千克：÷1000。例如 3000 g＝3 kg。"
+        },
+        {
+          "step": 3,
+          "title": "比較",
+          "body": "比較前先換成同一單位。例如 1 kg 同 900 g：1 kg＝1000 g＞900 g。"
+        },
+        {
+          "step": 4,
+          "title": "生活情境",
+          "body": "一本書約幾百克；一包米常用千克。答題時寫清楚單位。"
+        }
+      ],
+      "reviewStepsShort": [
+        {
+          "step": 1,
+          "title": "快速複習",
+          "body": "1 kg＝1000 g；比較先統一單位；答題寫單位。"
+        }
+      ],
+      "testItems": [
+        {
+          "id": "wt-t1",
+          "questionType": "填充",
+          "prompt": "3 kg＝______ g",
+          "answer": "3000 g",
+          "accept": ["3000", "3000g", "3000 g"],
+          "explain": "3×1000＝3000 g。"
+        },
+        {
+          "id": "wt-t2",
+          "questionType": "填充",
+          "prompt": "5000 g＝______ kg",
+          "answer": "5 kg",
+          "accept": ["5", "5kg", "5 kg"],
+          "explain": "5000÷1000＝5 kg。"
+        },
+        {
+          "id": "wt-t3",
+          "questionType": "選擇",
+          "prompt": "邊個較重？\nA. 1 kg\nB. 950 g",
+          "answer": "A",
+          "accept": ["A", "a", "1kg", "1 kg"],
+          "explain": "1 kg＝1000 g＞950 g。"
+        },
+        {
+          "id": "wt-t4",
+          "questionType": "短應用題",
+          "prompt": "一袋麵粉重 2 kg，用去 750 g，仲剩幾多克？",
+          "answer": "1250 g",
+          "accept": ["1250", "1250g", "1kg250g", "1 kg 250 g"],
+          "explain": "2 kg＝2000 g；2000−750＝1250 g。"
+        },
+        {
+          "id": "wt-t5",
+          "questionType": "計算",
+          "prompt": "蘋果 350 g，橙 480 g，合共幾多克？合共係幾多千克幾多克？",
+          "answer": "830 g；0 kg 830 g",
+          "accept": ["830g", "830", "0kg830g"],
+          "explain": "350＋480＝830 g，即不足 1 kg。"
+        },
+        {
+          "id": "wt-t6",
+          "questionType": "選擇",
+          "prompt": "邊項正確？\nA. 2 kg 300 g＝2300 g\nB. 2 kg 300 g＝2030 g\nC. 2 kg 300 g＝230 g\nD. 2 kg 300 g＝2003 g",
+          "answer": "A",
+          "accept": ["A", "a", "2300"],
+          "explain": "2 kg＝2000 g，再加 300 g＝2300 g。"
+        }
+      ]
+    },
+    {
+      "id": "p3-parallel-lines",
+      "grade": "P3",
+      "strand": "圖形與空間",
+      "topic": "平行線",
+      "skill": "辨認與描述平行線",
+      "skillKey": "parallel_lines",
+      "questionTypes": ["選擇", "判斷正誤", "填充", "短應用題"],
+      "teachSteps": [
+        {
+          "step": 1,
+          "title": "乜嘢係平行",
+          "body": "兩條直線向兩邊無限延長都唔相交，就係平行線。可以想像火車路軌一啲咁長都唔會交叉。"
+        },
+        {
+          "step": 2,
+          "title": "點樣標示",
+          "body": "圖中常用相同數目嘅箭嘴（＞）標喺平行嘅邊上，表示佢哋平行。"
+        },
+        {
+          "step": 3,
+          "title": "生活同圖形",
+          "body": "長方形嘅對邊平行；正方形嘅對邊都平行。相交成角嘅線就唔係平行。"
+        },
+        {
+          "step": 4,
+          "title": "小心睇",
+          "body": "兩條線睇落「差唔多平」唔等於平行；要以「延長後會唔會相交」同標示為準。"
+        }
+      ],
+      "reviewStepsShort": [
+        {
+          "step": 1,
+          "title": "快速複習",
+          "body": "延長唔相交＝平行；箭嘴標示；長方形對邊平行。"
+        }
+      ],
+      "testItems": [
+        {
+          "id": "pl-t1",
+          "questionType": "選擇",
+          "prompt": "下列邊句正確？\nA. 平行線延長後一定相交\nB. 平行線延長後唔相交\nC. 相交嘅兩條直線一定平行\nD. 任何兩條直線都平行",
+          "answer": "B",
+          "accept": ["B", "b"],
+          "explain": "平行線定義：延長後唔相交。"
+        },
+        {
+          "id": "pl-t2",
+          "questionType": "判斷正誤",
+          "prompt": "判斷：長方形有兩對平行邊。（對／錯）",
+          "answer": "對",
+          "accept": ["對", "正确", "正確", "T", "true", "✓"],
+          "explain": "長方形對邊平行，共兩對。"
+        },
+        {
+          "id": "pl-t3",
+          "questionType": "選擇",
+          "prompt": "圖中用相同箭嘴標示嘅邊，通常表示：\nA. 相等長度\nB. 平行\nC. 垂直\nD. 圓形",
+          "answer": "B",
+          "accept": ["B", "b", "平行"],
+          "explain": "小學常用相同箭嘴表示平行。（等長常用短劃標示。）"
+        },
+        {
+          "id": "pl-t4",
+          "questionType": "填充",
+          "prompt": "兩條直線如果延長後會相交，佢哋______（填：平行／唔平行）。",
+          "answer": "唔平行",
+          "accept": ["唔平行", "不平行", "非平行"],
+          "explain": "會相交就唔係平行線。"
+        },
+        {
+          "id": "pl-t5",
+          "questionType": "短應用題",
+          "prompt": "課室黑板上下兩條較長嘅邊，通常係唔係平行？點解？（簡答）",
+          "answer": "係；延長後唔相交／像長方形對邊",
+          "accept": ["係", "是", "平行"],
+          "explain": "黑板面似長方形，上下邊係對邊，平行。"
+        },
+        {
+          "id": "pl-t6",
+          "questionType": "判斷正誤",
+          "prompt": "判斷：只要兩條線「睇落好平」，就一定係平行線。（對／錯）",
+          "answer": "錯",
+          "accept": ["錯", "误", "誤", "F", "false", "✗"],
+          "explain": "要以延長後會唔會相交同正確標示判斷，唔可以淨靠「睇落」。"
+        }
+      ]
+    }
+  ]
+}
