@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { SERVICE_UNAVAILABLE, VISION_READ_ERROR } from "./analyze-result";
-import { analyzeQuestionImage, buddyVisionPrompt, generatePracticeItem, guidePrompt, guideWithModel, visionSettings } from "./vision-server";
+import { analyzeQuestionImage, buddyVisionPrompt, generatePracticeItem, guidePrompt, guideWithModel, practiceGuideWithModel, visionSettings } from "./vision-server";
 import { buddyFromModel, GUIDE_MODEL_MAX_ATTEMPT } from "./buddy";
 
 const settings = { apiKey: "test-key", baseUrl: "https://vision.example", model: "test-model" };
@@ -368,4 +368,41 @@ test("guideWithModel stays local when attemptCount is greater than 2", async () 
   assert.equal(called, 0);
   assert.equal(guided.reveal, false);
   assert.equal(guided.reply.includes("3/4"), false);
+});
+
+test("guideWithModel includes recentTurns context and practiceGuideWithModel guides early misses", async () => {
+  const plan = buddyFromModel(fraction);
+  assert.ok(plan);
+  let capturedBody = "";
+  const guided = await guideWithModel({
+    plan,
+    kidText: "2同4",
+    attemptCount: 0,
+    recentTurns: [{ role: "buddy", text: "兩個分數嘅分母分別係咩？" }],
+    settings,
+    fetchImpl: async (_input, init) => {
+      capturedBody = String(init?.body);
+      return Response.json({
+        choices: [{ message: { content: "啱呀，分母係 2 同 4——點解要先通分？因為等份大細一樣先可以直接加。你會點把 1/2 擴分？" } }],
+      });
+    },
+  });
+  assert.equal(capturedBody.includes("兩個分數嘅分母分別係咩？"), true);
+  assert.match(guided.reply, /通分/);
+
+  const practiceReply = await practiceGuideWithModel({
+    item: fraction.practice,
+    kidText: "2/9",
+    attemptCount: 0,
+    grade: "P5",
+    recentTurns: [{ role: "buddy", text: "試吓呢題：1/3 + 1/6 = ?" }],
+    settings,
+    fetchImpl: async () =>
+      Response.json({
+        choices: [{ message: { content: "分子唔好直接加埋——點解？因為分母 3 同 6 嘅等份大細唔同，要先變成同分母。你會變邊個分數？" } }],
+      }),
+  });
+  assert.equal(practiceReply.correct, false);
+  assert.equal(practiceReply.reply.includes("1/2"), false);
+  assert.match(practiceReply.reply, /同分母/);
 });

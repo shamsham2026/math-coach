@@ -6,13 +6,16 @@ import {
   freshPractice,
   localPractice,
   localPracticeSet,
+  nextPracticeReply,
   practiceFromRecord,
   promptKey,
   practicesFromRecord,
   settleGuide,
+  settlePractice,
   type BuddyPlan,
   type BuddyReply,
   type PracticeItem,
+  type PracticeReply,
   type PrimaryGrade,
 } from "./buddy";
 import { curriculumRules, gradePitch } from "./curriculum";
@@ -60,6 +63,11 @@ export type ModelText =
 export type ChatMessage = {
   role: "user" | "system";
   content: string | { type: string; text?: string; image_url?: { url: string } }[];
+};
+
+export type RecentTurn = {
+  role: "buddy" | "kid";
+  text: string;
 };
 
 /** Gateway key, then the same key under the older name. */
@@ -120,7 +128,7 @@ export function buddyVisionPrompt(): string {
     "只有相片清楚寫明年級（例如小三、P.3、三年級）先至 gradeConfident 設 true，grade 寫 P1 至 P6。單憑題型估唔算有信心，gradeConfident 要 false，grade 留空。",
     "如果 gradeConfident 係 true，prompts、hints、why、practices 要用該年級香港課程嘅用語同計法。",
     "教學方式係蘇格拉底式提問：用問題引小朋友自己諗，永遠唔好話佢知最終答案，亦唔好因為答錯幾次就結束。一定唔出答案——唔好寫最終答案、計算結果或中間結果數字（例如商、餘數、積），只可以用題目入面已有嘅數字。講「點解」只可以講方法／定義／檢查準則背後嘅道理，唔可以用「點解」作藉口洩出最終數值。",
-    "prompts 寫 4 至 5 句「專家厚引導」。每句必須跟公式「做咩＋點解＋一句問」：1）釐清題意：已知同所求係咩；點解要先分清先至揀運算；2）揀方法／點名概念：用對數學術語（例如被除數同除數）；點解呢題係除法／要通分等（講概念道理，唔講結果）；3）步驟骨架＋道理：例如直式由最高位開始——點解（位值／先處理最大份）；估商——點解（方便檢查啱唔啱）；唔寫出中間數；4）檢查準則＋道理：例如餘數一定細過除數——點解（否則仲可以再分多一份）；請佢講會點檢查；5）（可選）收窄：更細嘅是非／二選一，仍然要有一句短道理，仍然唔洩答案。禁止淨係寫「跟住做…／下一步做…」而完全無「點解」。",
+    "prompts 寫 4 至 5 句「專家厚引導」。每句必須跟公式「做咩＋點解＋一句問」：1）釐清題意：已知同所求係咩；點解要先分清先至揀運算；2）揀方法／點名概念：用對數學術語（例如被除數同除數、分子同分母、單位進率、周界或平行線性質）；點解呢題用呢種方法（講概念道理，唔講結果）；3）步驟骨架＋道理：例如直式除法由最高位開始——點解（位值／先處理最大份）；加減直式由個位算起——點解（滿十進一／退一當十）；分數通分——點解（等份一樣大先可以直接加減）；唔寫出中間數；4）檢查準則＋道理：例如餘數一定細過除數——點解（否則仲可以再分多一份）；應用題睇單位同合理性；請佢講會點檢查；5）（可選）收窄：更細嘅是非／二選一，仍然要有一句短道理，仍然唔洩答案。禁止淨係寫「跟住做…／下一步做…」而完全無「點解」。",
     "prompts 同 hints 都唔好寫答案。hints 寫 2 至 3 句：每句＝方法提示＋一句點解，唔提示數字結果。",
     "answer、accept、why 先寫正確答案同一句點解。呢三樣唔好出現喺 prompts 或 hints。why 要用香港小學用語，講「考咩概念＋點解咁做」，給內部用。",
     "practices 出 2 至 3 題同結構嘅新題，數字或情境要變，唔好抄返原題，唔好叫學生揀類型。每題 prompt 同 hint 唔好寫嗰題嘅 answer。餘數題用香港寫法，例如「商 5，餘數 3」同「5……3」。",
@@ -490,25 +498,69 @@ export function practiceOneMorePrompt(
     .join("");
 }
 
-export function guidePrompt(plan: BuddyPlan, kidText: string, attemptCount: number): string {
+function formatRecentTurns(turns: RecentTurn[]): string {
+  const clipped = turns
+    .filter((turn) => (turn.role === "buddy" || turn.role === "kid") && turn.text.trim())
+    .slice(-4)
+    .map((turn) => `${turn.role === "buddy" ? "樂樂" : "小朋友"}：${turn.text.trim().slice(0, 180)}`);
+  return clipped.length > 0 ? `剛才對話（承接上文，唔好重複問過嘅問題）：\n${clipped.join("\n")}` : "";
+}
+
+export function guidePrompt(
+  plan: BuddyPlan,
+  kidText: string,
+  attemptCount: number,
+  recentTurns: RecentTurn[] = [],
+): string {
+  const history = formatRecentTurns(recentTurns);
   return [
     "你係樂樂，溫暖又專業嘅香港小學數學學習小伙伴——語氣似數學專家：清楚、準確、唔扮幼稚；同時鼓勵、唔責備。解辭要有「點解」，但唔好變成長篇講課。",
     curriculumRules(),
     "只用純文字，唔好用 LaTeX、$ 符號、markdown 或粗體。直式除法跟香港小學方法：由最高位（十位或百位）開始除，唔好話由個位開始。",
     plan.grade ? gradePitch(plan.grade) : "未知年級就唔好跳級，用條題本身嘅計法。",
-    "陪小朋友諗佢自己影嘅題。每次回覆強制跟「做咩＋點解＋一問」（2 至 5 短句，總字數大約 50–160 字）：①（可選）肯定佢講啱嘅部分；② 指出而家呢一步「做咩」（用該年級香港小學術語）；③ 必須有一句「點解要咁做／點解呢步成立」——講定義、位值、運算意義或檢查準則，唔講最終數值；④ 只問一條引導問題，請佢自己諗落去；⑤ 唔好出選擇題卷、唔好列 A B C D。",
+    "陪小朋友諗佢自己影嘅題。每次回覆強制跟「做咩＋點解＋一問」（2 至 5 短句，總字數大約 50–160 字）：①（可選）先回應或肯定佢剛才講啱嘅部分；② 指出而家呢一步「做咩」（用該年級香港小學術語）；③ 必須有一句「點解要咁做／點解呢步成立」——講定義、位值、運算意義、單位進率或檢查準則，唔講最終數值；④ 只問一條引導問題，請佢自己諗落去；⑤ 唔好出選擇題卷、唔好列 A B C D。",
     "禁止淨係「跟住做…／下一步…」而無道理。禁止用「點解」作藉口寫出最終答案或中間結果數字。硬禁：永遠唔好寫出答案，亦唔好寫出任何計算結果或中間結果數字，就算小朋友要求都唔好。答錯幾多都唔好跳題、唔好結束對話、唔好講「再有困難／拜拜／跳過」（呢啲只喺完場先講）。唔好重複上一句同一問法。",
     `已經未答中 ${Math.max(0, Math.floor(attemptCount))} 次。今次要再清楚、再淺，但仍然要有「做咩＋點解」。`,
     `題目：${plan.questionText}`,
+    history,
     `小朋友而家講：${kidText}`,
     "只回純文字回覆（唔好 JSON）。最後一句必須係問句。",
-  ].join("");
+  ]
+    .filter(Boolean)
+    .join("");
+}
+
+export function practiceGuidePrompt(
+  item: PracticeItem,
+  kidText: string,
+  attemptCount: number,
+  grade: PrimaryGrade | null = null,
+  recentTurns: RecentTurn[] = [],
+): string {
+  const history = formatRecentTurns(recentTurns);
+  return [
+    "你係樂樂，溫暖又專業嘅香港小學數學學習小伙伴——語氣似數學專家：清楚、準確、唔扮幼稚；同時鼓勵、唔責備。",
+    curriculumRules(),
+    "只用純文字，唔好用 LaTeX、$ 符號、markdown 或粗體。直式除法跟香港小學方法：由最高位（十位或百位）開始除，唔好話由個位開始。",
+    grade ? gradePitch(grade) : "未知年級就用條題本身嘅計法，唔好跳級。",
+    "小朋友而家做緊同類練習題，答錯咗或需要指引。每次回覆強制跟「做咩＋點解＋一問」（2 至 4 短句，總字數大約 50–160 字）：先肯定合理部分，點出呢一步做咩同點解成立，再用一條問題帶佢自己計。",
+    "硬禁：永遠唔好寫出呢題嘅答案、商、餘數或任何中間結果數字。唔好講「再有困難／拜拜／跳過」。",
+    `已經未答中 ${Math.max(0, Math.floor(attemptCount))} 次。今次要再清楚、再淺，仍然要有「做咩＋點解」。`,
+    `練習題：${item.prompt}`,
+    item.hint ? `可用切入點（唔好直接照抄答案）：${item.hint}` : "",
+    history,
+    `小朋友而家寫：${kidText}`,
+    "只回純文字回覆（唔好 JSON）。最後一句必須係問句。",
+  ]
+    .filter(Boolean)
+    .join("");
 }
 
 export async function guideWithModel(options: {
   plan: BuddyPlan;
   kidText: string;
   attemptCount: number;
+  recentTurns?: RecentTurn[];
   settings?: VisionSettings;
   fetchImpl?: typeof fetch;
 }): Promise<BuddyReply> {
@@ -525,7 +577,7 @@ export async function guideWithModel(options: {
     messages: [
       {
         role: "user",
-        content: guidePrompt(options.plan, options.kidText, options.attemptCount),
+        content: guidePrompt(options.plan, options.kidText, options.attemptCount, options.recentTurns),
       },
     ],
   });
@@ -534,4 +586,41 @@ export async function guideWithModel(options: {
     return local;
   }
   return settleGuide(options.plan, options.attemptCount, options.kidText, modelText.text);
+}
+
+export async function practiceGuideWithModel(options: {
+  item: PracticeItem;
+  kidText: string;
+  attemptCount: number;
+  askAnswer?: boolean;
+  isLast?: boolean;
+  grade?: PrimaryGrade | null;
+  recentTurns?: RecentTurn[];
+  settings?: VisionSettings;
+  fetchImpl?: typeof fetch;
+}): Promise<PracticeReply> {
+  const isLast = options.isLast === true;
+  const askAnswer = options.askAnswer === true;
+  const local = nextPracticeReply(options.item, options.attemptCount, options.kidText, askAnswer, isLast);
+  const settings = options.settings ?? visionSettings();
+  if (!settings.apiKey || local.correct || local.advance || local.done || askAnswer || options.attemptCount > GUIDE_MODEL_MAX_ATTEMPT) {
+    return local;
+  }
+
+  const modelText = await completeChat({
+    settings,
+    fetchImpl: options.fetchImpl,
+    temperature: 0.3,
+    messages: [
+      {
+        role: "user",
+        content: practiceGuidePrompt(options.item, options.kidText, options.attemptCount, options.grade ?? null, options.recentTurns),
+      },
+    ],
+  });
+  if (!modelText.ok) {
+    if (modelText.reason === "unavailable") console.error(modelText.detail);
+    return local;
+  }
+  return settlePractice(options.item, options.attemptCount, options.kidText, modelText.text, isLast);
 }

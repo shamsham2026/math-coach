@@ -14,6 +14,7 @@ import {
   SAFE_PROMPTS,
   SESSION_CLOSE,
   settleGuide,
+  settlePractice,
   successLine,
 } from "./buddy";
 
@@ -232,4 +233,23 @@ test("settleGuide rejects model text that states quotient or remainder not in th
   assert.equal(leaked.reveal, false);
   assert.equal(/商 ?5|餘數 ?3/.test(leaked.reply), false);
   assert.equal(guideLeaksResult("商係 5，餘數係 3。", division.answer, division.questionText), true);
+});
+
+test("settlePractice accepts a why-plus-ask reply and rejects non-questions or leaks", () => {
+  const item = {
+    prompt: "計算：17÷5＝？寫出商同餘數。",
+    answer: "商 3，餘數 2",
+    accept: ["3……2"],
+    hint: "由最高位試除搵商，再睇餘數細過除數。",
+  };
+  const valid = "先睇 17 入面有幾個 5——點解？因為除法係平均分，餘數仲要細過除數。你覺得商最接近幾多？";
+  const accepted = settlePractice(item, 0, "2", valid, false);
+  assert.equal(accepted.correct, false);
+  assert.equal(accepted.reply, valid);
+
+  const noQuestion = settlePractice(item, 0, "2", "先搵商，再睇剩低幾多。", false);
+  assert.notEqual(noQuestion.reply, "先搵商，再睇剩低幾多。");
+
+  const leaked = settlePractice(item, 0, "2", "商係 3，餘數係 2，明唔明？", false);
+  assert.equal(/商 ?3|餘數 ?2/.test(leaked.reply), false);
 });

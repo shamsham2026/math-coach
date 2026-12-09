@@ -225,7 +225,7 @@ export function buddyFromModel(raw: unknown): BuddyPlan | null {
     grade,
     gradeConfident: grade !== null,
     prompts,
-    hints: hints.length > 0 ? hints : ["試下講你見到嘅數字，再諗下一步。"],
+    hints: hints.length > 0 ? hints : ["先分清題目嘅已知同所求——點解？分清目標先至唔會揀錯運算方法。"],
     answer,
     accept: cleanedList(record.accept, 8),
     why: cleaned(record.why),
@@ -233,7 +233,7 @@ export function buddyFromModel(raw: unknown): BuddyPlan | null {
   };
 }
 
-const SAFE_PRACTICE_HINT = "再睇清楚條題要你求咩。";
+const SAFE_PRACTICE_HINT = "先圈出已知數字同所求問題——點解？知道目標先至揀啱算式。";
 
 /** One similar question. The prompt the child sees must not already state its answer. */
 export function practiceFromRecord(value: unknown, questionText: string): PracticeItem | null {
@@ -299,7 +299,7 @@ function practicePlan(item: PracticeItem): BuddyPlan {
     questionText: item.prompt,
     grade: null,
     gradeConfident: false,
-    prompts: [SAFE_PROMPTS[0], hint, SAFE_PROMPTS[0], SAFE_PROMPTS[1], SAFE_PROMPTS[2]],
+    prompts: [SAFE_PROMPTS[0], hint, SAFE_PROMPTS[1], SAFE_PROMPTS[2]],
     hints: [hint],
     answer: item.answer,
     accept: item.accept,
@@ -341,7 +341,17 @@ export function settlePractice(
   const local = nextPracticeReply(item, attemptsSoFar, kidText, false, isLast);
   if (local.done || local.advance || local.correct) return local;
   const model = cleanModelText(modelText);
-  if (!model || givesUp(model) || model.length > GUIDE_MODEL_MAX_CHARS) return local;
+  const lost = seemsLost(kidText);
+  if (
+    !model ||
+    attemptsSoFar > GUIDE_MODEL_MAX_ATTEMPT ||
+    lost ||
+    givesUp(model) ||
+    model.length > GUIDE_MODEL_MAX_CHARS ||
+    !/[？?]$/.test(model)
+  ) {
+    return local;
+  }
   if (guideLeaksResult(model, item.answer, item.prompt)) return local;
   return { ...local, reply: model, reveal: false, correct: false, advance: false, done: false };
 }
@@ -354,7 +364,12 @@ export function localPractice(questionText: string, answer: string, offset = 0):
     const left = Number(plus[1]) + 1 + step;
     const right = Number(plus[2]) + 2 + step;
     return practiceFromRecord(
-      { prompt: `${left}＋${right}＝？`, answer: String(left + right), accept: [], hint: "兩個數加埋就得。" },
+      {
+        prompt: `${left}＋${right}＝？`,
+        answer: String(left + right),
+        accept: [],
+        hint: "把兩部分合埋求總數，所以用加法——由個位算起，滿十就要進一。",
+      },
       questionText,
     );
   }
@@ -364,7 +379,12 @@ export function localPractice(questionText: string, answer: string, offset = 0):
     const right = Number(minus[2]) + 1;
     if (left > right) {
       return practiceFromRecord(
-        { prompt: `${left}－${right}＝？`, answer: String(left - right), accept: [], hint: "由大數減去細數。" },
+        {
+          prompt: `${left}－${right}＝？`,
+          answer: String(left - right),
+          accept: [],
+          hint: "從總數拿走一部分（或求相差）要用減法——由個位減起，唔夠減先退一當十。",
+        },
         questionText,
       );
     }
@@ -374,7 +394,12 @@ export function localPractice(questionText: string, answer: string, offset = 0):
     const left = Number(times[1]) + 1 + step;
     const right = Number(times[2]);
     return practiceFromRecord(
-      { prompt: `${left}×${right}＝？`, answer: String(left * right), accept: [], hint: "幾個幾，加幾次都得。" },
+      {
+        prompt: `${left}×${right}＝？`,
+        answer: String(left * right),
+        accept: [],
+        hint: "相同嘅數重複出現就可以用乘法——分清每組有幾多、共有幾多組，就唔使逐個加。",
+      },
       questionText,
     );
   }
@@ -390,7 +415,7 @@ export function localPractice(questionText: string, answer: string, offset = 0):
           prompt: `計算：${dividend}÷${divisor}＝？寫出商同餘數。`,
           answer: `商 ${quotient}，餘數 ${remainder}`,
           accept: [`${quotient}……${remainder}`],
-          hint: "先搵商，再睇剩低幾多。可以寫成「……」。",
+          hint: "由最高位試除搵商，再睇剩低幾多（餘數一定細過除數），可以寫成「……」。",
         },
         questionText,
       );
@@ -462,29 +487,29 @@ function shallowSteps(questionText: string): string[] {
   const steps = [
     "先講你見到邊幾個數字——點解要先讀數字？因為要分清已知先至知點計。你見到邊幾個？",
     "讀出第一個數字——點解由呢個開始？因為佢往往係總量或第一個已知。係幾多？",
-    "跟住下一個數字係幾多——點解要兩個都分清？唔齊就揀唔到運算。",
+    "跟住下一個數字係幾多——點解要兩個都分清？因為資料唔齊就揀唔到運算。你見到邊個數？",
   ];
   if (/[÷/]|除/.test(questionText)) {
     steps.push("呢題要用除法把總量分成每份一樣大——點解唔用加減？邊個係被除數、邊個係除數？");
-    steps.push("直式由最高位開始——點解唔由個位起？你會先望邊一位？");
-    steps.push("餘數一定細過除數——點解？你會點檢查分得完未？");
+    steps.push("直式由最高位開始——點解唔由個位起？因為要先處理最大份。你會先望邊一位？");
+    steps.push("餘數一定細過除數——點解？因為夠除數就仲可以再分多一份。你會點檢查分得完未？");
   } else if (/[×x*＊]|乘/.test(questionText)) {
-    steps.push("乘係幾個幾合埋——點解唔用加多次？你覺得係幾個幾？");
+    steps.push("乘法係把幾個相同嘅數合埋——點解比逐次加更清楚？呢題係邊個數重複咗幾多次？");
   } else if (/[+＋]|加/.test(questionText)) {
-    steps.push("加係把兩個數合埋——點解？你會合埋邊兩個？");
+    steps.push("加法係把兩部分合埋求總數——點解呢題要合埋計？你會把邊兩個數加埋？");
   } else if (/[-－−]|減/.test(questionText)) {
-    steps.push("減係由大數減去細數——點解？邊個數大啲？");
+    steps.push("減法係從總數拿走一部分或者求相差——點解唔用加法？邊個係原本嘅總數？");
   } else {
-    steps.push("要先揀運算——點解？唔揀就唔知點計。係加、減、乘，定除？");
+    steps.push("要先揀運算——點解？唔揀清楚數量關係就唔知點列式。係加、減、乘，定除？");
   }
   steps.push(
-    "條題最後要你求出咩——點解要先知所求？用幾個字講就得。",
-    "而家只做第一步——點解唔一次做晒？一步啱先至穩。你會先做邊一步？",
-    "用一個詞話我知：加、減、乘，定除——點解揀呢種？",
-    "望住條題，讀出第一個數字——點解先讀佢？",
-    "再讀出下一個數字——點解兩個都要？",
-    "條題有冇加號、減號、乘號，定除號——點解符號話你知運算？",
-    "你覺得條題要你計一個數，定寫兩樣嘢——點解？",
+    "條題最後要你求出咩——點解要先知所求？因為知道目標先會揀啱運算。用幾個字講就得，你覺得要求咩？",
+    "而家只做第一步——點解唔一次做晒？因為一步步確認先唔會計錯。你會先做邊一步？",
+    "用一個詞話我知：加、減、乘，定除——點解揀呢種運算？",
+    "望住條題，讀出第一個數字——點解先讀佢？係幾多？",
+    "再讀出下一個數字——點解兩個都要睇清？係幾多？",
+    "條題有冇加號、減號、乘號，定除號——點解符號可以話你知要做咩運算？",
+    "你覺得條題要你計一個數，定寫兩樣嘢——點解要分清題目要求？",
   );
   return steps;
 }
@@ -526,8 +551,8 @@ function guideLineAt(ladder: string[], depth: number): string {
   return previous;
 }
 
-function leadFor(depth: number, asked: boolean): string {
-  if (asked) return "我唔會直接講答案，我哋一齊諗。";
+function leadFor(depth: number, asked: boolean, explicitAsk = false): string {
+  if (asked) return explicitAsk ? "我唔會直接講答案，我哋一齊諗。" : "我唔會講出答案，俾個提示同道理你再試：";
   if (depth <= 0) return "差少少，唔緊要，再諗吓。";
   if (depth === 1) return "再試一小步，你得嘅。";
   return "我哋問淺少少。";
@@ -542,13 +567,16 @@ function guideDepth(attemptsSoFar: number, kidText: string, asked: boolean): num
 function guideText(plan: BuddyPlan, attemptsSoFar: number, kidText: string, asked: boolean): string {
   const depth = guideDepth(attemptsSoFar, kidText, asked);
   const line = guideLineAt(guideLadder(plan), depth);
-  const reply = `${leadFor(depth, asked)}${line}`;
-  if (guideLeaksResult(reply, plan.answer, plan.questionText)) return `${leadFor(depth, asked)}${SAFE_PROMPTS[0]}`;
+  const explicitAsk = asksForAnswer(kidText);
+  const reply = `${leadFor(depth, asked, explicitAsk)}${line}`;
+  if (guideLeaksResult(reply, plan.answer, plan.questionText)) {
+    return `${leadFor(depth, asked, explicitAsk)}${SAFE_PROMPTS[0]}`;
+  }
   return reply;
 }
 
 function praiseLine(): string {
-  return "你搵到喇，好叻！我哋用同一個方法試吓同類題。";
+  return "你搵到喇，好叻！記住背後嘅道理，我哋用同一個方法試吓同類題。";
 }
 
 /** Keep asking until the answer is right. A miss only makes the next question smaller. */

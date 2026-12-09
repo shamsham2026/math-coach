@@ -13,10 +13,13 @@ import {
   type PrimaryGrade,
 } from "./buddy";
 
+export type ClientTurn = { role: "buddy" | "kid"; text: string };
+
 export async function postBuddyGuide(options: {
   plan: BuddyPlan;
   kidText: string;
   attemptCount: number;
+  recentTurns?: ClientTurn[];
 }): Promise<BuddyReply> {
   const local = nextBuddyReply(options.plan, options.attemptCount, options.kidText, false);
   try {
@@ -27,6 +30,7 @@ export async function postBuddyGuide(options: {
         plan: options.plan,
         kidText: options.kidText,
         attemptCount: options.attemptCount,
+        recentTurns: options.recentTurns,
       }),
     });
     const data = (await response.json()) as Partial<BuddyReply>;
@@ -107,6 +111,8 @@ export async function postPracticeAnswer(options: {
   attemptCount: number;
   isLast?: boolean;
   askAnswer?: boolean;
+  grade?: PrimaryGrade | null;
+  recentTurns?: ClientTurn[];
 }): Promise<PracticeReply> {
   const local = nextPracticeReply(options.item, options.attemptCount, options.kidText, Boolean(options.askAnswer), options.isLast);
   try {

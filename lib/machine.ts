@@ -4,6 +4,7 @@ import {
   PHOTO_INVITE,
   PRACTICE_SET_MAX,
   PRACTICE_SET_MIN,
+  closeLine,
   dedupePractices,
   guideLeaksResult,
   isGuidablePlan,
@@ -59,6 +60,7 @@ export type SessionEvent =
   | { type: "PRACTICE"; text: string; reply?: string; verdict?: PracticeReply }
   | { type: "MORE_PRACTICE" }
   | { type: "APPEND_PRACTICE"; item: PracticeItem | null }
+  | { type: "FINISH_SESSION" }
   | { type: "NEW_QUESTION" }
   | { type: "BACK_TO_HUB" }
   | { type: "RESTART" };
@@ -310,6 +312,19 @@ export function transition(state: SessionState, event: SessionEvent): SessionSta
         practice: item,
         attemptCount: 0,
         turns: [...state.turns, { role: "buddy", text: practiceInvite(item, queue.length, queue.length) }],
+      };
+    }
+
+    case "FINISH_SESSION": {
+      if (state.phase !== "buddy" || state.stage !== "offerMore") return state;
+      const last = state.turns.at(-1)?.text;
+      const goodbye = closeLine();
+      return {
+        ...state,
+        stage: "bye",
+        practice: null,
+        attemptCount: 0,
+        turns: last === goodbye ? state.turns : [...state.turns, { role: "buddy", text: goodbye }],
       };
     }
 

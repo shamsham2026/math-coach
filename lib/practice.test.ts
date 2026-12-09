@@ -345,4 +345,15 @@ test("session close line appears only on bye wording, not during guiding", () =>
   assert.equal(state.turns.some((turn) => turn.text.includes("再有困難")), false);
   assert.equal(state.turns.some((turn) => turn.text === SESSION_CLOSE), false);
   assert.equal(CONTINUE_INVITE.includes("再有困難"), false);
+
+  const ignored = apply(state, [{ type: "FINISH_SESSION" }]);
+  assert.equal(ignored.stage, "guide");
+  assert.equal(ignored.turns.some((turn) => turn.text === SESSION_CLOSE), false);
+
+  const finished = apply(
+    apply(begin(), [{ type: "GUIDE", text: "5...3" }, { type: "BEGIN_PRACTICE", items: [] }]),
+    [{ type: "FINISH_SESSION" }],
+  );
+  assert.equal(finished.stage, "bye");
+  assert.equal(finished.turns.at(-1)?.text, SESSION_CLOSE);
 });

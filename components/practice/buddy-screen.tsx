@@ -76,24 +76,39 @@ export function BuddyScreen() {
     if (!text || sending || state.stage !== "guide") return;
     setSending(true);
     setDraft("");
-    const guided = await postBuddyGuide({
-      plan: current,
-      kidText: text,
-      attemptCount: state.attemptCount,
-    });
-    dispatch({ type: "GUIDE", text, verdict: guided });
-    setSending(false);
+    try {
+      const guided = await postBuddyGuide({
+        plan: current,
+        kidText: text,
+        attemptCount: state.attemptCount,
+        recentTurns: state.turns.slice(-6),
+      });
+      dispatch({ type: "GUIDE", text, verdict: guided });
+    } finally {
+      setSending(false);
+    }
   }
 
-  function sendPractice() {
+  async function sendPractice() {
     const text = draft.trim();
     const item = state.practice;
-    if (!text || sending || !item || state.stage !== "practice") return;
+    if (!text || sending || !item || state.stage !== "practice" || !plan) return;
+    setSending(true);
     setDraft("");
-    const isLast = state.practiceIndex >= state.practices.length - 1;
-    void postPracticeAnswer({ item, kidText: text, attemptCount: state.attemptCount, isLast }).then((graded) => {
+    try {
+      const isLast = state.practiceIndex >= state.practices.length - 1;
+      const graded = await postPracticeAnswer({
+        item,
+        kidText: text,
+        attemptCount: state.attemptCount,
+        isLast,
+        grade: plan.grade,
+        recentTurns: state.turns.slice(-6),
+      });
       dispatch({ type: "PRACTICE", text, verdict: graded });
-    });
+    } finally {
+      setSending(false);
+    }
   }
 
   if (!plan) return null;
@@ -101,7 +116,8 @@ export function BuddyScreen() {
   const askingGrade = state.stage === "askGrade";
   const waitingForPractice = state.stage === "needPractice" || state.stage === "needOneMore";
   const practicing = state.stage === "practice" && state.practice;
-  const offeringMore = state.stage === "offerMore" || state.stage === "bye";
+  const isBye = state.stage === "bye";
+  const offeringMore = state.stage === "offerMore" || isBye;
   const finished = offeringMore;
   const practiceTotal = state.practices.length;
   const practiceNumber = state.practiceIndex + 1;
@@ -112,16 +128,18 @@ export function BuddyScreen() {
         <BuddyMascot large mood={finished ? "cheer" : "idle"} />
         <div className="min-w-0 space-y-2">
           <ScreenHeading>
-            {askingGrade ? "你讀邊一級？" : offeringMore ? "想繼續？" : practicing ? "一齊練幾題" : "樂樂陪你諗"}
+            {askingGrade ? "你讀邊一級？" : isBye ? "今日做得好！" : offeringMore ? "想繼續？" : practicing ? "一齊練幾題" : "樂樂陪你諗"}
           </ScreenHeading>
           <p className="leading-7 text-muted-foreground">
             {askingGrade
               ? "撳一個大掣。樂樂會用你嗰級嘅方法，慢慢講俾你聽。"
-              : offeringMore
-                ? "答啱先算做完。可以再做一題同類，或者影一題新嘅。"
-              : practicing
-                ? `同一種做法，數字唔同。而家係第 ${practiceNumber} 題，共 ${practiceTotal} 題。答啱先去下一題。`
-                : "講低你見到咩，或者你想試嘅下一步。答錯我會問淺啲，答啱先去下一題。"}
+              : isBye
+                ? "你已經掌握咗呢類題目嘅道理。仲想再試的話，隨時可以揀下面按鈕。"
+                : offeringMore
+                  ? "答啱先算做完。可以再做一題同類、影一題新嘅，或者完場休息。"
+                  : practicing
+                    ? `同一種做法，數字唔同。而家係第 ${practiceNumber} 題，共 ${practiceTotal} 題。答啱先去下一題。`
+                    : "講低你見到咩，或者你想試嘅下一步。答錯我會問淺啲，答啱先去下一題。"}
           </p>
         </div>
       </div>
@@ -224,6 +242,16 @@ export function BuddyScreen() {
           >
             影一題新嘅
           </Button>
+          {!isBye ? (
+            <Button
+              type="button"
+              variant="ghost"
+              className={touchButtonClass}
+              onClick={() => dispatch({ type: "FINISH_SESSION" })}
+            >
+              今日完成喇
+            </Button>
+          ) : null}
         </div>
       ) : null}
 
@@ -259,17 +287,23 @@ export function BuddyScreen() {
           className="space-y-3"
           onSubmit={(event) => {
             event.preventDefault();
-            sendPractice();
+            void sendPractice();
           }}
         >
           <label className="block space-y-2 text-sm font-medium" htmlFor="practice-draft">
             你嘅答案
-            <MathInput id="practice-draft" value={draft} placeholder="寫低你嘅答案" onChange={setDraft} />
+            <MathInput id="practice-draft" value={draft} placeholder="寫低你嘅答案" disabled={sending} onChange={setDraft} />
           </label>
-          <Button type="submit" className={touchButtonClass} disabled={draft.trim().length === 0}>
+          <Button type="submit" className={touchButtonClass} disabled={sending || draft.trim().length === 0}>
             交答案
           </Button>
-          <Button type="button" variant="ghost" className={touchButtonClass} onClick={() => dispatch({ type: "ASK_ANSWER" })}>
+          <Button
+            type="button"
+            variant="ghost"
+            className={touchButtonClass}
+            disabled={sending}
+            onClick={() => dispatch({ type: "ASK_ANSWER" })}
+          >
             俾個提示我
           </Button>
         </form>

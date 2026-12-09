@@ -1,11 +1,24 @@
 import { buddyFromModel } from "@/lib/buddy";
 import { unsealPlanRecord } from "@/lib/seal";
-import { guideWithModel, visionSettings } from "@/lib/vision-server";
+import { guideWithModel, visionSettings, type RecentTurn } from "@/lib/vision-server";
 
 const MAX_TEXT = 500;
 
 function asCount(value: unknown): number {
   return typeof value === "number" && Number.isFinite(value) && value >= 0 ? Math.floor(value) : 0;
+}
+
+function asRecentTurns(value: unknown): RecentTurn[] {
+  if (!Array.isArray(value)) return [];
+  const turns: RecentTurn[] = [];
+  for (const entry of value.slice(-6)) {
+    if (typeof entry !== "object" || entry === null) continue;
+    const item = entry as Record<string, unknown>;
+    if ((item.role === "buddy" || item.role === "kid") && typeof item.text === "string" && item.text.trim()) {
+      turns.push({ role: item.role, text: item.text.trim().slice(0, 200) });
+    }
+  }
+  return turns;
 }
 
 export async function POST(request: Request) {
@@ -28,6 +41,7 @@ export async function POST(request: Request) {
     plan,
     kidText,
     attemptCount: asCount(record.attemptCount),
+    recentTurns: asRecentTurns(record.recentTurns),
     settings: visionSettings(),
   });
   return Response.json(guided);
