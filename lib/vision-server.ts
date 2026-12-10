@@ -436,13 +436,16 @@ export async function completeChat(options: {
           }),
         });
     if (!response.ok) {
-      return { ok: false, reason: "unavailable", detail: serviceDetail(provider, response.status, await errorSnippet(response)) };
+      const snippet = await errorSnippet(response);
+      console.error(`model request failed: ${provider} HTTP ${response.status}: ${snippet}`);
+      return { ok: false, reason: "unavailable", detail: serviceDetail(provider, response.status, snippet) };
     }
     const payload = (await response.json()) as { choices?: { message?: { content?: unknown } }[] };
     const text = (usesGemini(options.settings) ? geminiText(payload) : messageText(payload.choices?.[0]?.message?.content)).trim();
     if (!text) return { ok: false, reason: "empty", detail: "模型有回應，但沒有文字。" };
     return { ok: true, text };
-  } catch {
+  } catch (error) {
+    console.error("model request threw:", error);
     return { ok: false, reason: "unavailable", detail: "連不到模型服務。模型沒有執行。" };
   }
 }
@@ -482,8 +485,10 @@ export async function analyzeQuestionImage(options: {
     ],
   });
   let content = await ask();
-  // One automatic retry when the model timed out or the network dropped.
-  if (!content.ok && content.reason === "unavailable" && /連不到/.test(content.detail)) content = await ask();
+  // One automatic retry when the model timed out, the network dropped,
+  // or the model briefly failed (HTTP 5xx). A 400 from a bad image is
+  // not retried: it would fail the same way, so it still fails fast.
+  if (!content.ok && content.reason === "unavailable" && /連不到|暫時失敗（HTTP 5/.test(content.detail)) content = await ask();
   if (!content.ok) {
     if (content.reason === "unavailable") console.error(content.detail);
     if (content.reason === "unavailable") {
@@ -530,8 +535,10 @@ export async function analyzeQuestionText(options: {
       messages: [{ role: "user", content: buddyTextPrompt(typed) }],
     });
   let content = await ask();
-  // One automatic retry when the model timed out or the network dropped.
-  if (!content.ok && content.reason === "unavailable" && /連不到/.test(content.detail)) content = await ask();
+  // One automatic retry when the model timed out, the network dropped,
+  // or the model briefly failed (HTTP 5xx). A 400 from a bad question is
+  // not retried: it would fail the same way, so it still fails fast.
+  if (!content.ok && content.reason === "unavailable" && /連不到|暫時失敗（HTTP 5/.test(content.detail)) content = await ask();
   if (!content.ok) {
     if (content.reason === "unavailable") console.error(content.detail);
     if (content.reason === "unavailable") {
