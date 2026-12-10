@@ -3,7 +3,7 @@
   "name": "math-coach",
   "main": ".open-next/worker.js",
   "compatibility_date": "2026-12-08",
-  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public", "fetch_redirect_error"],
   "assets": {
     "directory": ".open-next/assets",
     "binding": "ASSETS"
