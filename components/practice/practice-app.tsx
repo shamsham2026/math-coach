@@ -1,8 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { postAnalyzeQuestion } from "@/lib/analyze-client";
-import { SERVICE_UNAVAILABLE, VISION_READ_ERROR } from "@/lib/analyze-result";
+import { postAnalyzeQuestion, postAnalyzeText } from "@/lib/analyze-client";
+import { SERVICE_UNAVAILABLE, TEXT_READ_ERROR, VISION_READ_ERROR } from "@/lib/analyze-result";
 import { visibleUncheckedCount, type SessionEvent } from "@/lib/machine";
 import {
   getServerSessionSnapshot,
@@ -118,6 +118,40 @@ export function PracticeApp() {
     [dispatch, releasePhoto],
   );
 
+  const submitTextQuestion = useCallback(
+    (questionText: string) => {
+      analyzeSeq.current += 1;
+      const seq = analyzeSeq.current;
+      const text = questionText.trim();
+      if (!text) return;
+      releasePhoto();
+      setPhotoMessage(null);
+      setPhotoDetail(null);
+      setAnalyzing(true);
+      dispatch({ type: "SET_PHOTO", hasPhoto: false, photoName: null });
+
+      void (async () => {
+        try {
+          const result = await postAnalyzeText(text);
+          if (seq !== analyzeSeq.current) return;
+          if (result.error || !result.plan) {
+            setPhotoMessage(result.error || TEXT_READ_ERROR);
+            setPhotoDetail(result.detail ?? null);
+            return;
+          }
+          dispatch({ type: "START_BUDDY", plan: result.plan });
+        } catch {
+          if (seq !== analyzeSeq.current) return;
+          setPhotoMessage(SERVICE_UNAVAILABLE);
+          setPhotoDetail("連不到伺服器。模型沒有執行。");
+        } finally {
+          if (seq === analyzeSeq.current) setAnalyzing(false);
+        }
+      })();
+    },
+    [dispatch, releasePhoto],
+  );
+
   let screen = <HubScreen />;
   if (state.phase === "upload") screen = <UploadScreen />;
   if (state.phase === "buddy") screen = <BuddyScreen />;
@@ -133,6 +167,7 @@ export function PracticeApp() {
         photoDetail,
         analyzing,
         selectPhoto,
+        submitTextQuestion,
         markPhotoPreviewFailed: () => setPhotoPreviewFailed(true),
       }}
     >

@@ -12,6 +12,7 @@ export type PracticeApi = {
   photoDetail: string | null;
   analyzing: boolean;
   selectPhoto: (file: File | null) => void;
+  submitTextQuestion: (questionText: string) => void;
   markPhotoPreviewFailed: () => void;
 };
 

@@ -1,6 +1,8 @@
 import { buddyFromModel, type BuddyPlan } from "./buddy";
 
 export const VISION_READ_ERROR = "我睇唔清呢張相。再影一次。";
+/** Shown when typed text is not a readable maths question. Offers the photo fallback. */
+export const TEXT_READ_ERROR = "我睇唔明你打嘅題目。再打清楚啲，或者影相上嚟。";
 /** Shown when the model never ran, or the service rejected the call. */
 export const SERVICE_UNAVAILABLE = "而家幫你睇唔到。等陣再試，或者叫大人睇吓。";
 

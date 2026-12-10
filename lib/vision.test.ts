@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { SERVICE_UNAVAILABLE, VISION_READ_ERROR } from "./analyze-result";
-import { analyzeQuestionImage, buddyVisionPrompt, generatePracticeItem, guidePrompt, guideWithModel, practiceGuideWithModel, visionSettings } from "./vision-server";
+import { SERVICE_UNAVAILABLE, TEXT_READ_ERROR, VISION_READ_ERROR } from "./analyze-result";
+import { analyzeQuestionImage, analyzeQuestionText, buddyTextPrompt, buddyVisionPrompt, generatePracticeItem, guidePrompt, guideWithModel, practiceGuideWithModel, visionSettings } from "./vision-server";
 import { buddyFromModel, GUIDE_MODEL_MAX_ATTEMPT } from "./buddy";
 
 const settings = { apiKey: "test-key", baseUrl: "https://vision.example", model: "test-model" };
@@ -82,6 +82,48 @@ test("a photo becomes thinking prompts, not a lecture or a skill match", async (
   assert.equal(buddyVisionPrompt().includes("唔好寫答案") || buddyVisionPrompt().includes("一定唔出答案"), true);
   assert.equal("skillId" in result, false);
   assert.equal("lesson" in result, false);
+});
+
+test("typed text becomes thinking prompts without a photo", async () => {
+  let called = 0;
+  const result = await analyzeQuestionText({
+    questionText: "1/2 + 1/4 = ?",
+    settings,
+    fetchImpl: async (input, init) => {
+      called += 1;
+      assert.equal(String(input), "https://vision.example/chat/completions");
+      const body = String(init?.body);
+      assert.equal(body.includes("1/2 + 1/4"), true);
+      assert.equal(body.includes("有餘除法"), false);
+      assert.equal(body.includes("唔好寫答案") || body.includes("一定唔出答案") || body.includes("唔好寫最終答案"), true);
+      assert.equal(buddyTextPrompt("1/2 + 1/4 = ?").includes("課題"), false);
+      assert.equal(buddyTextPrompt("1/2 + 1/4 = ?").includes("數學小伙伴"), true);
+      return Response.json({
+        choices: [{ message: { content: JSON.stringify(fraction) } }],
+      });
+    },
+  });
+
+  assert.equal(called, 1);
+  assert.equal(result.error, undefined);
+  assert.equal(result.questionText, "1/2 + 1/4 = ?");
+  assert.equal(result.plan?.questionText, "1/2 + 1/4 = ?");
+  assert.equal(result.plan?.prompts[0], "你見到邊兩個分數？");
+  assert.equal(result.plan?.prompts[0]?.includes("3/4"), false);
+});
+
+test("typed text that is not a question is a retry, not a photo error", async () => {
+  const result = await analyzeQuestionText({
+    questionText: "今天天氣很好。",
+    settings,
+    fetchImpl: async () =>
+      Response.json({
+        choices: [{ message: { content: '{"questionText":"今天天氣很好。","skillId":"p6-algebra"}' } }],
+      }),
+  });
+  assert.equal(result.plan, undefined);
+  assert.equal(result.error, TEXT_READ_ERROR);
+  assert.equal(result.error?.includes("影相"), true);
 });
 
 test("text without a question to think about is a retake", async () => {

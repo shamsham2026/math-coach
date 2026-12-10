@@ -11,6 +11,7 @@ import {
   localPracticeSet,
   nextBuddyReply,
   nextPracticeReply,
+  PRACTICE_CHEER_AFTER_TRIES,
   SAFE_PROMPTS,
   SESSION_CLOSE,
   settleGuide,
@@ -233,6 +234,76 @@ test("settleGuide rejects model text that states quotient or remainder not in th
   assert.equal(leaked.reveal, false);
   assert.equal(/商 ?5|餘數 ?3/.test(leaked.reply), false);
   assert.equal(guideLeaksResult("商係 5，餘數係 3。", division.answer, division.questionText), true);
+});
+
+test("a wrong answer is diagnosed when the slip can be guessed, and near misses are praised", () => {
+  assert.ok(division);
+  // Copied a number straight from the question instead of calculating.
+  const copied = nextBuddyReply(division, 0, "4", false);
+  assert.equal(copied.correct, false);
+  assert.match(copied.reply, /題目畀你嘅/);
+
+  const addition = buddyFromModel({
+    questionText: "8＋5＝？",
+    prompts: ["8 同 5，你見到咩？", "條題想你計到咩？", "你覺得第一步可以做咩？"],
+    hints: ["兩個數加埋就係答案。"],
+    answer: "13",
+    accept: [],
+    why: "8＋5＝13。",
+  });
+  assert.ok(addition);
+  // Off by exactly one place value (a decimal point slipped one place).
+  const tens = buddyFromModel({
+    questionText: "10＋15＝？",
+    prompts: ["10 同 15，你見到咩？", "條題想你計到咩？", "你覺得第一步可以做咩？"],
+    hints: ["兩個數加埋就係答案。"],
+    answer: "25",
+    accept: [],
+    why: "10＋15＝25。",
+  });
+  assert.ok(tens);
+  const place = nextBuddyReply(tens, 0, "2.5", false);
+  assert.equal(place.correct, false);
+  assert.match(place.reply, /數位差咗一位/);
+  // One away from the answer — praised for being close, not just told wrong.
+  const close = nextBuddyReply(addition, 0, "12", false);
+  assert.equal(close.correct, false);
+  assert.match(close.reply, /好接近喇/);
+  // A plain wrong number gets the ordinary encouragement lead, no guess.
+  const plain = nextBuddyReply(addition, 0, "3", false);
+  assert.equal(plain.correct, false);
+  assert.match(plain.reply, /肯試已經好叻/);
+  assert.equal(/題目畀你嘅|數位差咗一位|好接近喇/.test(plain.reply), false);
+});
+
+test("a late miss offers a small example with different numbers, never the answer", () => {
+  assert.ok(division);
+  const late = nextBuddyReply(division, 9, "9", false);
+  assert.equal(late.correct, false);
+  assert.match(late.reply, /另一組數字/);
+  assert.equal(/商 ?5|餘數 ?3|5……3/.test(late.reply), false);
+});
+
+test("saying 我唔識 breaks the question into the smallest steps, and trying again is praised", () => {
+  assert.ok(division);
+  const lost = nextBuddyReply(division, 0, "我唔識", false);
+  assert.equal(lost.correct, false);
+  assert.match(lost.reply, /唔識唔緊要/);
+  assert.match(lost.reply, /最簡單嗰步/);
+  const keptTrying = nextBuddyReply(division, 3, "5...3", false);
+  assert.equal(keptTrying.correct, true);
+  assert.match(keptTrying.reply, /唔放棄/);
+  assert.match(keptTrying.reply, /你搵到/);
+
+  const item = {
+    prompt: "計算：17÷5＝？寫出商同餘數。",
+    answer: "商 3，餘數 2",
+    accept: ["3……2"],
+    hint: "先搵商，再睇剩低幾多。",
+  };
+  const solvedAfterTries = nextPracticeReply(item, 2, "3...2", false, false);
+  assert.equal(solvedAfterTries.correct, true);
+  assert.equal(solvedAfterTries.reply, PRACTICE_CHEER_AFTER_TRIES);
 });
 
 test("settlePractice accepts a why-plus-ask reply and rejects non-questions or leaks", () => {

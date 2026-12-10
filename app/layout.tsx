@@ -14,7 +14,7 @@ import "./globals.css";
 
 export const metadata: Metadata = {
   title: APP_NAME,
-  description: "樂樂陪你一齊研究數學題。",
+  description: "數學小伙伴陪你一齊研究數學題。",
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {

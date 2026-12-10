@@ -1,17 +1,18 @@
 "use client";
 
 import { Camera, ImagePlus } from "lucide-react";
-import { useRef, type ChangeEvent } from "react";
+import { useRef, useState, type ChangeEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { usePractice } from "./context";
 import { ScreenHeading } from "./screen-heading";
 import { touchButtonClass } from "./select-tile";
 
 export function UploadScreen() {
-  const { dispatch, photoUrl, photoPreviewFailed, photoMessage, photoDetail, analyzing, selectPhoto, markPhotoPreviewFailed } =
+  const { dispatch, photoUrl, photoPreviewFailed, photoMessage, photoDetail, analyzing, selectPhoto, submitTextQuestion, markPhotoPreviewFailed } =
     usePractice();
   const cameraRef = useRef<HTMLInputElement>(null);
   const albumRef = useRef<HTMLInputElement>(null);
+  const [typed, setTyped] = useState("");
 
   function onFile(event: ChangeEvent<HTMLInputElement>) {
     selectPhoto(event.target.files?.[0] ?? null);
@@ -21,7 +22,7 @@ export function UploadScreen() {
   return (
     <div className="space-y-6">
       <div className="space-y-2">
-        <ScreenHeading>影下不懂的題目，樂樂陪你一起想</ScreenHeading>
+        <ScreenHeading>影相或者打字問功課</ScreenHeading>
       </div>
 
       <div className="grid gap-3 sm:grid-cols-2">
@@ -49,9 +50,33 @@ export function UploadScreen() {
         <input ref={albumRef} type="file" accept="image/*" className="hidden" onChange={onFile} />
       </div>
 
+      <div className="space-y-3">
+        <p className="text-center text-sm text-muted-foreground">或者打字問</p>
+        <label className="block space-y-2 text-sm font-medium" htmlFor="typed-question">
+          打出你唔明嘅題目
+          <textarea
+            id="typed-question"
+            data-testid="typed-question"
+            className="min-h-24 w-full rounded-xl border bg-card px-4 py-3 text-base leading-7"
+            placeholder="例如：23÷4＝？寫出商同餘數。"
+            value={typed}
+            disabled={analyzing}
+            onChange={(event) => setTyped(event.target.value)}
+          />
+        </label>
+        <Button
+          type="button"
+          className={touchButtonClass}
+          disabled={analyzing || typed.trim().length === 0}
+          onClick={() => submitTextQuestion(typed)}
+        >
+          打字問功課
+        </Button>
+      </div>
+
       {analyzing ? (
         <p role="status" data-testid="reading-status" className="text-lg font-medium">
-          樂樂睇緊條題…
+          數學小伙伴睇緊條題…
         </p>
       ) : null}
 

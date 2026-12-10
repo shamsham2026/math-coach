@@ -21,7 +21,7 @@ export function HubScreen() {
       </div>
 
       <Button data-testid="start-practice" className={touchButtonClass} onClick={() => dispatch({ type: "START" })}>
-        影一題
+        問一題
       </Button>
     </div>
   );

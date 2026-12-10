@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { postAnotherPractice, postBuddyGuide, postGeneratePractices, postPitchPlan, postPracticeAnswer } from "@/lib/buddy-client";
-import { GRADE_LABEL, PRIMARY_GRADES, type PrimaryGrade } from "@/lib/buddy";
+import { BUDDY_NAME, GRADE_LABEL, PRIMARY_GRADES, type PrimaryGrade } from "@/lib/buddy";
 import { speakSequence } from "@/lib/speech-runtime";
 import { Button } from "@/components/ui/button";
 import { MathInput } from "./math-input";
@@ -111,6 +111,42 @@ export function BuddyScreen() {
     }
   }
 
+  async function sendLostGuide(current: NonNullable<typeof plan>) {
+    if (sending || state.stage !== "guide") return;
+    setSending(true);
+    try {
+      const guided = await postBuddyGuide({
+        plan: current,
+        kidText: "我唔識",
+        attemptCount: state.attemptCount,
+        recentTurns: state.turns.slice(-6),
+      });
+      dispatch({ type: "GUIDE", text: "我唔識", verdict: guided });
+    } finally {
+      setSending(false);
+    }
+  }
+
+  async function sendLostPractice() {
+    const item = state.practice;
+    if (sending || !item || state.stage !== "practice" || !plan) return;
+    setSending(true);
+    try {
+      const isLast = state.practiceIndex >= state.practices.length - 1;
+      const graded = await postPracticeAnswer({
+        item,
+        kidText: "我唔識",
+        attemptCount: state.attemptCount,
+        isLast,
+        grade: plan.grade,
+        recentTurns: state.turns.slice(-6),
+      });
+      dispatch({ type: "PRACTICE", text: "我唔識", verdict: graded });
+    } finally {
+      setSending(false);
+    }
+  }
+
   if (!plan) return null;
 
   const askingGrade = state.stage === "askGrade";
@@ -128,18 +164,18 @@ export function BuddyScreen() {
         <BuddyMascot large mood={finished ? "cheer" : "idle"} />
         <div className="min-w-0 space-y-2">
           <ScreenHeading>
-            {askingGrade ? "你讀邊一級？" : isBye ? "今日做得好！" : offeringMore ? "想繼續？" : practicing ? "一齊練幾題" : "樂樂陪你諗"}
+            {askingGrade ? "你讀邊一級？" : isBye ? "今日做得好！" : offeringMore ? "想繼續？" : practicing ? "一齊練幾題" : "數學小伙伴陪你諗"}
           </ScreenHeading>
           <p className="leading-7 text-muted-foreground">
             {askingGrade
-              ? "撳一個大掣。樂樂會用你嗰級嘅方法，慢慢講俾你聽。"
+              ? "撳一個大掣。數學小伙伴會用你嗰級嘅方法，慢慢講俾你聽。"
               : isBye
                 ? "你已經掌握咗呢類題目嘅道理。仲想再試的話，隨時可以揀下面按鈕。"
                 : offeringMore
                   ? "答啱先算做完。可以再做一題同類、影一題新嘅，或者完場休息。"
                   : practicing
                     ? `同一種做法，數字唔同。而家係第 ${practiceNumber} 題，共 ${practiceTotal} 題。答啱先去下一題。`
-                    : "講低你見到咩，或者你想試嘅下一步。答錯我會問淺啲，答啱先去下一題。"}
+                    : "講低你見到咩，或者你想試嘅下一步。唔識可以撳「我唔識」；答錯我會俾提示你再試下，答啱先去下一題。"}
           </p>
         </div>
       </div>
@@ -195,7 +231,7 @@ export function BuddyScreen() {
                     : "max-w-[85%] rounded-2xl border bg-card/95 px-4 py-3 text-base leading-7"
                 }
               >
-                <span className="mb-1 block text-xs font-medium opacity-70">{turn.role === "buddy" ? "樂樂" : "你"}</span>
+                <span className="mb-1 block text-xs font-medium opacity-70">{turn.role === "buddy" ? BUDDY_NAME : "你"}</span>
                 {turn.text}
                 {turn.role === "buddy" ? <SpeakButton text={turn.text} /> : null}
               </div>
@@ -275,6 +311,15 @@ export function BuddyScreen() {
             variant="ghost"
             className={touchButtonClass}
             disabled={sending}
+            onClick={() => void sendLostGuide(plan)}
+          >
+            我唔識
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            className={touchButtonClass}
+            disabled={sending}
             onClick={() => dispatch({ type: "ASK_ANSWER" })}
           >
             俾個提示我
@@ -296,6 +341,15 @@ export function BuddyScreen() {
           </label>
           <Button type="submit" className={touchButtonClass} disabled={sending || draft.trim().length === 0}>
             交答案
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            className={touchButtonClass}
+            disabled={sending}
+            onClick={() => void sendLostPractice()}
+          >
+            我唔識
           </Button>
           <Button
             type="button"

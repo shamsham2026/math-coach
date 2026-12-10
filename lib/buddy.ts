@@ -3,6 +3,17 @@ import { normalizeAnswer } from "./answers";
 /**
  * There is no wrong-answer cap. A miss never skips the question, reveals a result,
  * or ends the chat. The next prompt only gets smaller.
+ * Answer-checking rule (Ueda 2026-12-10): a wrong answer is never met with the
+ * correct answer. It is met with encouragement first (肯試、差少少／行啱方向),
+ * then a hint, then "再試下". A right answer is met with praise, then a similar
+ * question. The answer is never stated, in any path.
+ * Layered hints (Ueda 2026-12-10): L1 read the question carefully (what is asked);
+ * L2 point at the key numbers and which operation; L3 a small example with
+ * different numbers. A lost kid ("我唔識") gets the smallest steps first.
+ * A wrong answer is diagnosed when it can be guessed confidently (copied a
+ * question number; place value off by one); praise names the part that is right
+ * (close to the answer; kept trying). Wording stays plain Cantonese, maths terms
+ * follow the Hong Kong school set (curriculumRules), depth follows the grade.
  */
 export const PRACTICE_SET_MIN = 2;
 export const PRACTICE_SET_MAX = 3;
@@ -30,9 +41,11 @@ export const GRADE_LABEL: Record<PrimaryGrade, string> = {
   P6: "小六",
 };
 
-export const BUDDY_NAME = "樂樂";
+export const BUDDY_NAME = "數學小伙伴";
 export const GRADE_ASK = "未睇到你讀幾年級。你而家讀邊一級？小一、小二、小三、小四、小五，定小六？撳一個大掣話我知。";
-export const PRACTICE_CHEER = "你做到呢題喇，好叻。";
+export const PRACTICE_CHEER = "你做到呢題喇，好叻！肯試肯諗就係進步。";
+/** Praise when a child gets it right after several tries — names the persistence. */
+export const PRACTICE_CHEER_AFTER_TRIES = "試咗咁多次都唔放棄，終於做到喇，好叻！肯試肯諗就係進步。";
 /** After a correct answer, invite another similar question or a new photo. Never a hard stop. */
 export const CONTINUE_INVITE = "你做到呢題喇，好叻。想再做多一題同類，定係影一題新嘅繼續？";
 /** True session goodbye — only after bye / real finish, never mid-guide. */
@@ -320,7 +333,7 @@ export function nextPracticeReply(
   const correct = !asked && answerMatches(plan, kidText);
   if (correct) {
     return {
-      reply: isLast ? CONTINUE_INVITE : PRACTICE_CHEER,
+      reply: isLast ? CONTINUE_INVITE : attemptsSoFar >= 2 ? PRACTICE_CHEER_AFTER_TRIES : PRACTICE_CHEER,
       reveal: false,
       correct: true,
       advance: true,
@@ -527,9 +540,33 @@ function uniqueLines(lines: string[], answer: string, questionText: string): str
 }
 
 /** Planned prompts first, then smaller questions. Each later line is easier to answer. */
+function exampleLine(plan: BuddyPlan): string | null {
+  const example = localPracticeSet(plan.questionText, plan.answer, 1)[0];
+  if (!example) return null;
+  return `試下另一組數字先：${example.prompt}你會計到咩？`;
+}
+
+/**
+ * Layered hints, shallowest first:
+ * L1 — what the question asks (the plan's own prompts);
+ * L2 — key numbers and which operation (hints + the first small steps);
+ * L3 — a small example with different numbers, then the remaining small steps.
+ * The answer to the child's own question is never in any layer.
+ */
 function guideLadder(plan: BuddyPlan): string[] {
+  const steps = shallowSteps(plan.questionText);
+  const example = exampleLine(plan);
+  // The small example goes after the operation steps, before the tail questions.
+  const tailAt = steps.findIndex((step) => step.startsWith("條題最後要你求出咩"));
+  const insertAt = tailAt >= 0 ? tailAt : steps.length;
   const seeded = uniqueLines(
-    [...plan.prompts.slice(1), ...plan.hints, ...shallowSteps(plan.questionText)],
+    [
+      ...plan.prompts.slice(1),
+      ...plan.hints,
+      ...steps.slice(0, insertAt),
+      ...(example ? [example] : []),
+      ...steps.slice(insertAt),
+    ],
     plan.answer,
     plan.questionText,
   );
@@ -553,9 +590,9 @@ function guideLineAt(ladder: string[], depth: number): string {
 
 function leadFor(depth: number, asked: boolean, explicitAsk = false): string {
   if (asked) return explicitAsk ? "我唔會直接講答案，我哋一齊諗。" : "我唔會講出答案，俾個提示同道理你再試：";
-  if (depth <= 0) return "差少少，唔緊要，再諗吓。";
-  if (depth === 1) return "再試一小步，你得嘅。";
-  return "我哋問淺少少。";
+  if (depth <= 0) return "肯試已經好叻，差少少咋，再試下。";
+  if (depth === 1) return "你行啱方向喇，再試一小步，你得嘅。";
+  return "唔怕錯，我哋問淺少少，慢慢嚟，再試下。";
 }
 
 function guideDepth(attemptsSoFar: number, kidText: string, asked: boolean): number {
@@ -564,26 +601,97 @@ function guideDepth(attemptsSoFar: number, kidText: string, asked: boolean): num
   return base;
 }
 
+/**
+ * Guess where a wrong answer went wrong, from the child's own numbers.
+ * Only fires on confident, checkable patterns — otherwise null and the normal
+ * encouragement lead is used. Never states the correct answer.
+ */
+function diagnoseMistake(plan: BuddyPlan, kidText: string): string | null {
+  const given = numbers(kidText);
+  if (given.length === 0) return null;
+  const inQuestion = new Set(numbers(plan.questionText));
+  // They copied a number straight from the question instead of calculating.
+  if (given.every((n) => inQuestion.has(n))) {
+    return "你寫嗰啲數係題目畀你嘅，唔係計出嚟嘅結果——再計一次。";
+  }
+  // Place-value slip: exactly one number on each side, off by one place.
+  const answerNums = numbers(plan.answer);
+  if (given.length === 1 && answerNums.length === 1) {
+    const kid = Number(given[0]);
+    const expected = Number(answerNums[0]);
+    if (Number.isFinite(kid) && Number.isFinite(expected) && expected !== 0) {
+      if (Math.abs(kid - expected * 10) < 1e-9 || Math.abs(kid - expected / 10) < 1e-9) {
+        return "係咪數位差咗一位？再數下個位、十位，然後再試下。";
+      }
+    }
+  }
+  return null;
+}
+
+/** True when the child's single number is close to the answer — praise the near miss. */
+function isCloseToAnswer(plan: BuddyPlan, kidText: string): boolean {
+  const given = numbers(kidText);
+  const answerNums = numbers(plan.answer);
+  if (given.length !== 1 || answerNums.length !== 1) return false;
+  const kid = Number(given[0]);
+  const expected = Number(answerNums[0]);
+  if (!Number.isFinite(kid) || !Number.isFinite(expected)) return false;
+  return Math.abs(kid - expected) <= Math.max(2, Math.abs(expected) * 0.1);
+}
+
+/**
+ * Wrong-answer lead: encourage first, then name the likely slip (if one can be
+ * guessed), then ask them to try again. The correct answer is never stated.
+ */
+function wrongLead(plan: BuddyPlan, kidText: string, depth: number): string {
+  const diagnosis = diagnoseMistake(plan, kidText);
+  if (diagnosis) return `肯試已經好叻，差少少咋。${diagnosis}`;
+  if (depth <= 0) {
+    if (isCloseToAnswer(plan, kidText)) return "好接近喇，差少少咋，再試下。";
+    return "肯試已經好叻，差少少咋，再試下。";
+  }
+  if (depth === 1) return "你行啱方向喇，再試一小步，你得嘅。";
+  return "唔怕錯，我哋問淺少少，慢慢嚟，再試下。";
+}
+
 function guideText(plan: BuddyPlan, attemptsSoFar: number, kidText: string, asked: boolean): string {
   const depth = guideDepth(attemptsSoFar, kidText, asked);
-  const line = guideLineAt(guideLadder(plan), depth);
+  const lost = !asked && seemsLost(kidText);
+  // A lost kid gets the smallest steps first, not the plan's own prompts.
+  const example = exampleLine(plan);
+  const ladder = lost
+    ? uniqueLines(
+        [...shallowSteps(plan.questionText), ...(example ? [example] : []), ...plan.prompts.slice(1), ...plan.hints],
+        plan.answer,
+        plan.questionText,
+      )
+    : guideLadder(plan);
+  const line = guideLineAt(ladder, depth);
   const explicitAsk = asksForAnswer(kidText);
-  const reply = `${leadFor(depth, asked, explicitAsk)}${line}`;
+  const lead = lost
+    ? "唔識唔緊要，肯問已經好叻。我哋由最簡單嗰步開始。"
+    : asked
+      ? leadFor(depth, asked, explicitAsk)
+      : wrongLead(plan, kidText, depth);
+  const reply = `${lead}${line}`;
   if (guideLeaksResult(reply, plan.answer, plan.questionText)) {
-    return `${leadFor(depth, asked, explicitAsk)}${SAFE_PROMPTS[0]}`;
+    return `${lead}${SAFE_PROMPTS[0]}`;
   }
   return reply;
 }
 
-function praiseLine(): string {
-  return "你搵到喇，好叻！記住背後嘅道理，我哋用同一個方法試吓同類題。";
+function praiseLine(attemptsSoFar = 0): string {
+  if (Math.floor(attemptsSoFar) >= 2) {
+    return "試咗咁多次都唔放棄，你搵到喇，好叻！自己諗到嘅答案最穩陣，記住背後嘅道理，我哋用同一個方法試吓同類題。";
+  }
+  return "你搵到喇，好叻！自己諗到嘅答案最穩陣，記住背後嘅道理，我哋用同一個方法試吓同類題。";
 }
 
 /** Keep asking until the answer is right. A miss only makes the next question smaller. */
 export function nextBuddyReply(plan: BuddyPlan, attemptsSoFar: number, kidText: string, askAnswer: boolean): BuddyReply {
   const asked = askAnswer || asksForAnswer(kidText);
   const correct = !asked && answerMatches(plan, kidText);
-  if (correct) return { reply: praiseLine(), reveal: true, correct: true };
+  if (correct) return { reply: praiseLine(attemptsSoFar), reveal: true, correct: true };
   return { reply: guideText(plan, attemptsSoFar, kidText, asked), reveal: false, correct: false };
 }
 
