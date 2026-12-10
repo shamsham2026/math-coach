@@ -175,7 +175,7 @@ export function BuddyScreen() {
                   ? "答啱先算做完。可以再做一題同類、影一題新嘅，或者完場休息。"
                   : practicing
                     ? `同一種做法，數字唔同。而家係第 ${practiceNumber} 題，共 ${practiceTotal} 題。答啱先去下一題。`
-                    : "講低你見到咩，或者你想試嘅下一步。唔識可以撳「我唔識」；答錯我會俾提示你再試下，答啱先去下一題。"}
+                    : "寫低你嘅答案，或者你想試嘅下一步。唔識可以撳「我唔識」；答錯我會俾提示你再試下，答啱先去下一題。"}
           </p>
         </div>
       </div>
@@ -301,7 +301,7 @@ export function BuddyScreen() {
         >
           <label className="block space-y-2 text-sm font-medium" htmlFor="buddy-draft">
             你諗到咩？
-            <MathInput id="buddy-draft" value={draft} placeholder="寫低你見到嘅，或者你想試嘅一步" disabled={sending} onChange={setDraft} />
+            <MathInput id="buddy-draft" value={draft} placeholder="寫低你嘅答案，或者你想試嘅下一步" disabled={sending} onChange={setDraft} />
           </label>
           <Button type="submit" className={touchButtonClass} disabled={sending || draft.trim().length === 0}>
             我諗到咁

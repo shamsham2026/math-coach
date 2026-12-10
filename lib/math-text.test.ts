@@ -22,7 +22,7 @@ test("tapping 11……3 is graded right on a 91÷8 practice item, and the reply 
   const wrong = nextPracticeReply(item, 0, "10……11", false, false);
   assert.equal(wrong.correct, false);
   assert.equal(/11……3|餘3/.test(wrong.reply), false);
-  const plan = buddyFromModel({ questionText: "91 ÷ 8 =", prompts: ["見到咩？", "想搵咩？"], answer: "商 11，餘數 3", accept: ["11……3"] })!;
+  const plan = buddyFromModel({ questionText: "91 ÷ 8 =", prompts: ["我見到呢條係 91 ÷ 8，要搵商同餘數。第一個數字係 91，啱唔啱？", "想搵咩？"], answer: "商 11，餘數 3", accept: ["11……3"] })!;
   assert.equal(answerMatches(plan, "11……3"), true);
 });
 

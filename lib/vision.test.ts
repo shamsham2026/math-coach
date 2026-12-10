@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { SERVICE_UNAVAILABLE, TEXT_READ_ERROR, VISION_READ_ERROR } from "./analyze-result";
-import { analyzeQuestionImage, analyzeQuestionText, buddyTextPrompt, buddyVisionPrompt, generatePracticeItem, guidePrompt, guideWithModel, practiceGuideWithModel, visionSettings } from "./vision-server";
+import { analyzeQuestionImage, analyzeQuestionText, buddyTextPrompt, buddyVisionPrompt, generatePracticeItem, guidePrompt, guideWithModel, practiceGuidePrompt, practiceGuideWithModel, practiceOneMorePrompt, practiceSetPrompt, visionSettings } from "./vision-server";
 import { buddyFromModel, GUIDE_MODEL_MAX_ATTEMPT } from "./buddy";
 
 const settings = { apiKey: "test-key", baseUrl: "https://vision.example", model: "test-model" };
@@ -9,7 +9,7 @@ const png = Uint8Array.from([1, 2, 3, 4]);
 
 const fraction = {
   questionText: "1/2 + 1/4 = ?",
-  prompts: ["你見到邊兩個分數？", "條題想你計到咩？", "你覺得第一步可以做咩？"],
+  prompts: ["我見到呢條係 1/2 + 1/4，要將兩個分數加埋。第一個分數係 1/2，啱唔啱？", "條題想你計到咩？", "你覺得第一步可以做咩？"],
   hints: ["兩個分數嘅分母唔同。", "可以將 1/2 變成同 1/4 一樣嘅分母。"],
   answer: "3/4",
   accept: ["0.75"],
@@ -70,7 +70,7 @@ test("a photo becomes thinking prompts, not a lecture or a skill match", async (
   assert.equal(called, 1);
   assert.equal(result.error, undefined);
   assert.equal(result.questionText, "1/2 + 1/4 = ?");
-  assert.equal(result.plan?.prompts[0], "你見到邊兩個分數？");
+  assert.equal(result.plan?.prompts[0], "我見到呢條係 1/2 + 1/4，要將兩個分數加埋。第一個分數係 1/2，啱唔啱？");
   assert.equal(result.plan?.prompts[0]?.includes("3/4"), false);
   assert.equal(result.plan?.grade, null);
   assert.equal(result.plan?.practices[0]?.prompt, "1/3 + 1/6 = ?");
@@ -108,7 +108,7 @@ test("typed text becomes thinking prompts without a photo", async () => {
   assert.equal(result.error, undefined);
   assert.equal(result.questionText, "1/2 + 1/4 = ?");
   assert.equal(result.plan?.questionText, "1/2 + 1/4 = ?");
-  assert.equal(result.plan?.prompts[0], "你見到邊兩個分數？");
+  assert.equal(result.plan?.prompts[0], "我見到呢條係 1/2 + 1/4，要將兩個分數加埋。第一個分數係 1/2，啱唔啱？");
   assert.equal(result.plan?.prompts[0]?.includes("3/4"), false);
 });
 
@@ -205,7 +205,7 @@ test("a gemini photo uses generateContent and does not put the key in the body",
     },
   });
   assert.equal(result.questionText, "1/2 + 1/4 = ?");
-  assert.equal(result.plan?.prompts[0], "你見到邊兩個分數？");
+  assert.equal(result.plan?.prompts[0], "我見到呢條係 1/2 + 1/4，要將兩個分數加埋。第一個分數係 1/2，啱唔啱？");
 });
 
 test("gateway billing failure is not described as an unclear photo", async () => {
@@ -325,7 +325,7 @@ test("a photo read retries once after a network error", async () => {
   const { analyzeQuestionImage } = await import("./vision-server");
   let calls = 0;
   const body = JSON.stringify({
-    candidates: [{ content: { parts: [{ text: JSON.stringify({ questionText: "91 ÷ 8 =", prompts: ["你見到咩？", "條題想搵咩？", "下一步點？"], hints: ["由最高位開始。"], answer: "11……3", accept: [], why: "" }) }] } }],
+    candidates: [{ content: { parts: [{ text: JSON.stringify({ questionText: "91 ÷ 8 =", prompts: ["我見到呢條係 91 ÷ 8，要搵商同餘數。第一個數字係 91，啱唔啱？", "條題想搵咩？", "下一步點？"], hints: ["由最高位開始。"], answer: "11……3", accept: [], why: "" }) }] } }],
   });
   const fetchImpl = (async () => {
     calls += 1;
@@ -352,6 +352,8 @@ test("buddyVisionPrompt requires do-plus-why structure and forbids answer leakag
   assert.match(prompt, /唔好寫最終答案|一定唔出答案|唔好寫答案/);
   assert.match(prompt, /教育局/);
   assert.match(prompt, /直式/);
+  assert.match(prompt, /先講出你讀到嘅題目/);
+  assert.match(prompt, /有明確答案/);
 });
 
 test("guidePrompt asks for do-plus-why and no longer says only one short question", () => {
@@ -364,6 +366,15 @@ test("guidePrompt asks for do-plus-why and no longer says only one short questio
   assert.equal(/只回一句問句/.test(prompt), false);
   assert.match(prompt, /最後一句必須係問句/);
   assert.match(prompt, /再有困難/);
+  assert.match(prompt, /有明確答案/);
+});
+
+test("practice prompts fade hints as the child gets more right", () => {
+  assert.match(practiceSetPrompt("8＋5＝？", "13", "P3"), /第二、三題嘅 hint 寫短啲/);
+  assert.match(practiceOneMorePrompt("8＋5＝？", "13", "P3", []), /hint 寫短啲/);
+  const item = { prompt: "9＋6＝？", answer: "15", accept: [], hint: "兩個數加埋。" };
+  assert.match(practiceGuidePrompt(item, "10", 0, "P3"), /有明確答案/);
+  assert.match(practiceGuidePrompt(item, "10", 0, "P3"), /提示要短啲/);
 });
 
 test("guideWithModel may call the model when attemptCount is 1 or 2", async () => {

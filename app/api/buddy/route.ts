@@ -26,16 +26,16 @@ export async function POST(request: Request) {
   try {
     body = await request.json();
   } catch {
-    return Response.json({ reply: "你再講一次，你見到條題想你做咩？", reveal: false, correct: false });
+    return Response.json({ reply: "我聽唔清楚，你再寫一次你嘅答案，或者撳「我唔識」，我哋一步步嚟。", reveal: false, correct: false });
   }
   if (typeof body !== "object" || body === null) {
-    return Response.json({ reply: "你再講一次，你見到條題想你做咩？", reveal: false, correct: false });
+    return Response.json({ reply: "我聽唔清楚，你再寫一次你嘅答案，或者撳「我唔識」，我哋一步步嚟。", reveal: false, correct: false });
   }
   const record = body as Record<string, unknown>;
   const plan = buddyFromModel(unsealPlanRecord(record.plan));
   const kidText = typeof record.kidText === "string" ? record.kidText.trim().slice(0, MAX_TEXT) : "";
   if (!plan || !kidText) {
-    return Response.json({ reply: "你再講一次，你見到條題想你做咩？", reveal: false, correct: false });
+    return Response.json({ reply: "我聽唔清楚，你再寫一次你嘅答案，或者撳「我唔識」，我哋一步步嚟。", reveal: false, correct: false });
   }
   const guided = await guideWithModel({
     plan,

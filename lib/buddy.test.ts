@@ -21,7 +21,7 @@ import {
 
 const division = buddyFromModel({
   questionText: "計算：23÷4＝？寫出商同餘數。",
-  prompts: ["23 同 4，你見到咩？", "條題想你寫出邊兩樣？", "你會先搵商，定先搵餘數？"],
+  prompts: ["我見到呢條係 23 ÷ 4，要搵商同餘數。第一個數字係 23，啱唔啱？", "條題想你寫出邊兩樣？", "你會先搵商，定先搵餘數？"],
   hints: ["諗吓 4 的幾多倍接近 23，又未超過。"],
   answer: "商 5，餘數 3",
   accept: ["5……3"],
@@ -29,7 +29,7 @@ const division = buddyFromModel({
 });
 
 test("a short number already in the question is not treated as giving the answer away", () => {
-  assert.equal(guideLeaksAnswer("你見到 3 同 4 嗎？", "3", "3+4＝？"), false);
+  assert.equal(guideLeaksAnswer("3 同 4，係咪呢兩個數字？", "3", "3+4＝？"), false);
   assert.equal(guideLeaksAnswer("答案係 3。", "3", "3+4＝？"), true);
 });
 
@@ -67,12 +67,15 @@ test("wrong tries and requests stay questions; the answer is never said", () => 
   assert.match(replies[0] ?? "", /邊兩樣/);
   assert.match(replies[6] ?? "", /問淺少少/);
   assert.match(replies[6] ?? "", /點解|被除數|最高位|第一個數字|加、減、乘/);
+  assert.equal(replies.every((reply) => !reply.includes("你見到")), true);
 
   const lost = nextBuddyReply(division, 0, "唔知", false);
   assert.equal(lost.reveal, false);
   assert.equal(lost.correct, false);
   assert.notEqual(lost.reply, replies[0]);
   assert.match(lost.reply, /先搵商|問淺少少|點解|被除數/);
+  assert.match(lost.reply, /第二個數字係 4，啱唔啱？/);
+  assert.equal(lost.reply.includes("你見到"), false);
 
   const asked = nextBuddyReply(division, 0, "", true);
   assert.equal(asked.reveal, false);
@@ -88,7 +91,7 @@ test("wrong tries and requests stay questions; the answer is never said", () => 
 test("a practice question that already states its answer is dropped", () => {
   const plan = buddyFromModel({
     questionText: "計算：23÷4＝？寫出商同餘數。",
-    prompts: ["23 同 4，你見到咩？", "條題想你寫出邊兩樣？"],
+    prompts: ["我見到呢條係 23 ÷ 4，要搵商同餘數。第一個數字係 23，啱唔啱？", "條題想你寫出邊兩樣？"],
     hints: ["諗吓 4 的幾多倍接近 23。"],
     answer: "商 5，餘數 3",
     accept: [],
@@ -102,7 +105,7 @@ test("a practice question that already states its answer is dropped", () => {
 test("a grade is kept only when the photo read is confident", () => {
   const unsure = buddyFromModel({
     questionText: "計算：23÷4＝？寫出商同餘數。",
-    prompts: ["23 同 4，你見到咩？", "條題想你寫出邊兩樣？"],
+    prompts: ["我見到呢條係 23 ÷ 4，要搵商同餘數。第一個數字係 23，啱唔啱？", "條題想你寫出邊兩樣？"],
     hints: ["諗吓 4 的幾多倍接近 23。"],
     answer: "商 5，餘數 3",
     accept: [],
@@ -114,7 +117,7 @@ test("a grade is kept only when the photo read is confident", () => {
 
   const sure = buddyFromModel({
     questionText: "計算：23÷4＝？寫出商同餘數。",
-    prompts: ["23 同 4，你見到咩？", "條題想你寫出邊兩樣？"],
+    prompts: ["我見到呢條係 23 ÷ 4，要搵商同餘數。第一個數字係 23，啱唔啱？", "條題想你寫出邊兩樣？"],
     hints: ["諗吓 4 的幾多倍接近 23。"],
     answer: "商 5，餘數 3",
     accept: [],
@@ -245,7 +248,7 @@ test("a wrong answer is diagnosed when the slip can be guessed, and near misses 
 
   const addition = buddyFromModel({
     questionText: "8＋5＝？",
-    prompts: ["8 同 5，你見到咩？", "條題想你計到咩？", "你覺得第一步可以做咩？"],
+    prompts: ["我見到呢條係 8＋5，要將兩個數加埋。第一個數字係 8，啱唔啱？", "條題想你計到咩？", "你覺得第一步可以做咩？"],
     hints: ["兩個數加埋就係答案。"],
     answer: "13",
     accept: [],
@@ -255,7 +258,7 @@ test("a wrong answer is diagnosed when the slip can be guessed, and near misses 
   // Off by exactly one place value (a decimal point slipped one place).
   const tens = buddyFromModel({
     questionText: "10＋15＝？",
-    prompts: ["10 同 15，你見到咩？", "條題想你計到咩？", "你覺得第一步可以做咩？"],
+    prompts: ["我見到呢條係 10＋15，要將兩個數加埋。第一個數字係 10，啱唔啱？", "條題想你計到咩？", "你覺得第一步可以做咩？"],
     hints: ["兩個數加埋就係答案。"],
     answer: "25",
     accept: [],

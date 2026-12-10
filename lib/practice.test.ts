@@ -10,7 +10,7 @@ import { parseSession } from "./session-storage";
 
 const division = buddyFromModel({
   questionText: "計算：23÷4＝？寫出商同餘數。",
-  prompts: ["23 同 4，你見到咩？", "條題想你寫出邊兩樣？", "你會先搵商，定先搵餘數？"],
+  prompts: ["我見到呢條係 23 ÷ 4，要搵商同餘數。第一個數字係 23，啱唔啱？", "條題想你寫出邊兩樣？", "你會先搵商，定先搵餘數？"],
   hints: ["諗吓 4 的幾多倍接近 23，又未超過。"],
   answer: "商 5，餘數 3",
   accept: ["5……3"],
@@ -92,7 +92,7 @@ test("a photo opens with a thinking question and does not state the answer", () 
   assert.equal(state.phase, "buddy");
   assert.equal(state.confirmedText, division.questionText);
   assert.equal(state.turns[0]?.role, "buddy");
-  assert.equal(state.turns[0]?.text, "23 同 4，你見到咩？");
+  assert.equal(state.turns[0]?.text, division.prompts[0]);
   assert.equal(state.turns[0]?.text.includes(division.answer), false);
   assert.equal(state.revealed, false);
   assert.equal(visibleUncheckedCount(state), 0);

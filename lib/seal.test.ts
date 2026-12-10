@@ -6,7 +6,7 @@ import { sealPlan, unsealPlanRecord } from "./seal";
 test("the plan sent to the browser carries no answer, and the server can restore it", () => {
   const plan = buddyFromModel({
     questionText: "91 ÷ 8 =",
-    prompts: ["你見到咩數字？", "條題想你搵咩？", "下一步可以點？"],
+    prompts: ["我見到呢條係 91 ÷ 8，要搵商同餘數。第一個數字係 91，啱唔啱？", "條題想你搵咩？", "下一步可以點？"],
     hints: ["諗吓 8 的幾多倍接近 91。"],
     answer: "11……3",
     accept: ["11餘3"],

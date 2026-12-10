@@ -10,6 +10,10 @@ import { normalizeAnswer } from "./answers";
  * Layered hints (Ueda 2026-12-10): L1 read the question carefully (what is asked);
  * L2 point at the key numbers and which operation; L3 a small example with
  * different numbers. A lost kid ("我唔識") gets the smallest steps first.
+ * Concrete opening (Ueda 2026-12-10): the first line always says what the buddy
+ * itself read (numbers + what is asked), then asks one question with a definite
+ * answer (yes/no, either-or, what the first number is). Never open with a vague
+ * "你見到咩？" — the child does not know what answer is wanted.
  * A wrong answer is diagnosed when it can be guessed confidently (copied a
  * question number; place value off by one); praise names the part that is right
  * (close to the answer; kept trying). Wording stays plain Cantonese, maths terms
@@ -497,10 +501,20 @@ export function promptKey(value: string): string {
 }
 
 function shallowSteps(questionText: string): string[] {
+  const nums = numbers(questionText);
+  const first = nums[0];
+  const second = nums[1];
+  const seen = [...new Set(nums)];
   const steps = [
-    "先講你見到邊幾個數字——點解要先讀數字？因為要分清已知先至知點計。你見到邊幾個？",
-    "讀出第一個數字——點解由呢個開始？因為佢往往係總量或第一個已知。係幾多？",
-    "跟住下一個數字係幾多——點解要兩個都分清？因為資料唔齊就揀唔到運算。你見到邊個數？",
+    first
+      ? `我見到呢條題入面有 ${seen.join("、")} 呢幾個數字——先讀清楚題目問咩。第一個數字係 ${first}，啱唔啱？`
+      : `我見到呢條題係「${questionText}」——先讀清楚題目問咩。條題問你要搵咩？`,
+    second
+      ? `點解要分清兩個數字？因為資料唔齊就揀唔到運算。第二個數字係 ${second}，啱唔啱？`
+      : `點解要先讀清楚題目？因為知道目標先會揀啱運算。呢題要你計一個數，定寫兩樣嘢？`,
+    first && second
+      ? `兩個數字都分清喇：${first} 同 ${second}。呢題係加、減、乘，定除？`
+      : `好，題目讀清楚喇。呢題係加、減、乘，定除？`,
   ];
   if (/[÷/]|除/.test(questionText)) {
     steps.push("呢題要用除法把總量分成每份一樣大——點解唔用加減？邊個係被除數、邊個係除數？");
