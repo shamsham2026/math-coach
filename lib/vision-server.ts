@@ -105,18 +105,27 @@ export function usesGemini(settings: VisionSettings): boolean {
 }
 
 /** Adult-facing reason. Never includes the API key. */
-export function serviceDetail(provider: ModelProvider, status: number, body: string): string {
+export function serviceDetail(
+  provider: ModelProvider,
+  status: number,
+  body: string,
+  source: "photo" | "text" = "photo",
+): string {
   const name = provider === "gemini" ? "Gemini" : "AI Gateway";
+  const failedAction = source === "text" ? "模型未能處理題目。" : "模型沒有讀到相片。";
   if (/customer_verification_required/i.test(body)) {
     return "AI Gateway 回覆 403，需要信用卡驗證（customer_verification_required）。模型沒有執行。";
   }
+  if (/location is not supported/i.test(body)) {
+    return `${name} 不支援目前伺服器地區的連線（HTTP ${status}）。模型沒有執行。`;
+  }
   if (status === 401 || status === 403 || /API_KEY_INVALID|PERMISSION_DENIED/i.test(body)) {
-    return `${name} 拒絕請求（HTTP ${status}）。請檢查鑰匙或付款設定。模型沒有讀到相片。`;
+    return `${name} 拒絕請求（HTTP ${status}）。請檢查鑰匙或付款設定。${failedAction}`;
   }
   if (status === 402 || status === 429 || /RESOURCE_EXHAUSTED|quota|billing/i.test(body)) {
-    return `${name} 配額或付款不足（HTTP ${status}）。模型沒有讀到相片。`;
+    return `${name} 配額或付款不足（HTTP ${status}）。${failedAction}`;
   }
-  return `${name} 暫時失敗（HTTP ${status}）。模型沒有讀到相片。`;
+  return `${name} 暫時失敗（HTTP ${status}）。${failedAction}`;
 }
 
 export function buddyVisionPrompt(): string {
@@ -398,6 +407,7 @@ export async function completeChat(options: {
   messages: ChatMessage[];
   temperature?: number;
   json?: boolean;
+  source?: "photo" | "text";
   fetchImpl?: typeof fetch;
 }): Promise<ModelText> {
   const fetchImpl = options.fetchImpl ?? fetch;
@@ -438,7 +448,7 @@ export async function completeChat(options: {
     if (!response.ok) {
       const snippet = await errorSnippet(response);
       console.error(`model request failed: ${provider} HTTP ${response.status}: ${snippet}`);
-      return { ok: false, reason: "unavailable", detail: serviceDetail(provider, response.status, snippet) };
+      return { ok: false, reason: "unavailable", detail: serviceDetail(provider, response.status, snippet, options.source) };
     }
     const payload = (await response.json()) as { choices?: { message?: { content?: unknown } }[] };
     const text = (usesGemini(options.settings) ? geminiText(payload) : messageText(payload.choices?.[0]?.message?.content)).trim();
@@ -532,6 +542,7 @@ export async function analyzeQuestionText(options: {
       settings,
       fetchImpl: options.fetchImpl,
       json: true,
+      source: "text",
       messages: [{ role: "user", content: buddyTextPrompt(typed) }],
     });
   let content = await ask();
@@ -649,7 +660,8 @@ export async function guideWithModel(options: {
   fetchImpl?: typeof fetch;
 }): Promise<BuddyReply> {
   const settings = options.settings ?? visionSettings();
-  const local = settleGuide(options.plan, options.attemptCount, options.kidText, "");
+  const lastBuddyText = options.recentTurns?.filter((turn) => turn.role === "buddy").at(-1)?.text ?? "";
+  const local = settleGuide(options.plan, options.attemptCount, options.kidText, "", lastBuddyText);
   // Early misses (0..GUIDE_MODEL_MAX_ATTEMPT) may still call the model for do-plus-why guidance.
   // Later misses stay on the local ladder so the next question gets smaller and the chat cannot end.
   if (!settings.apiKey || local.correct || options.attemptCount > GUIDE_MODEL_MAX_ATTEMPT) return local;
@@ -658,6 +670,7 @@ export async function guideWithModel(options: {
     settings,
     fetchImpl: options.fetchImpl,
     temperature: 0.3,
+    source: "text",
     messages: [
       {
         role: "user",
@@ -669,7 +682,7 @@ export async function guideWithModel(options: {
     if (modelText.reason === "unavailable") console.error(modelText.detail);
     return local;
   }
-  return settleGuide(options.plan, options.attemptCount, options.kidText, modelText.text);
+  return settleGuide(options.plan, options.attemptCount, options.kidText, modelText.text, lastBuddyText);
 }
 
 export async function practiceGuideWithModel(options: {

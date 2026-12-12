@@ -231,16 +231,17 @@ export function transition(state: SessionState, event: SessionEvent): SessionSta
       if (state.phase !== "buddy" || state.stage !== "guide" || !state.plan || state.revealed) return state;
       const text = event.text.trim();
       if (!text) return state;
+      const lastBuddyText = state.turns.filter((turn) => turn.role === "buddy").at(-1)?.text ?? "";
       const proposed = event.verdict
         ? event.verdict
         : event.reply?.trim()
-        ? settleGuide(state.plan, state.attemptCount, text, event.reply)
-        : nextBuddyReply(state.plan, state.attemptCount, text, false);
+        ? settleGuide(state.plan, state.attemptCount, text, event.reply, lastBuddyText)
+        : nextBuddyReply(state.plan, state.attemptCount, text, false, lastBuddyText);
       const guided =
         proposed.correct === true && !givesUpOrLeaks(proposed.reply, state.plan.answer, state.plan.questionText)
           ? proposed
           : givesUpOrLeaks(proposed.reply, state.plan.answer, state.plan.questionText)
-            ? nextBuddyReply(state.plan, state.attemptCount, text, false)
+            ? nextBuddyReply(state.plan, state.attemptCount, text, false, lastBuddyText)
             : { ...proposed, reveal: false, correct: false };
       const solved = guided.correct === true;
       const talked: SessionState = {
@@ -255,12 +256,13 @@ export function transition(state: SessionState, event: SessionEvent): SessionSta
     case "ASK_ANSWER": {
       if (state.phase !== "buddy" || !state.plan) return state;
       if (state.stage === "guide" && !state.revealed) {
-        const guided = nextBuddyReply(state.plan, state.attemptCount, "", true);
-        return { ...state, turns: [...state.turns, { role: "buddy", text: guided.reply }] };
+        const lastBuddyText = state.turns.filter((turn) => turn.role === "buddy").at(-1)?.text ?? "";
+        const guided = nextBuddyReply(state.plan, state.attemptCount, "", true, lastBuddyText);
+        return { ...state, attemptCount: state.attemptCount + 1, turns: [...state.turns, { role: "buddy", text: guided.reply }] };
       }
       if (state.stage === "practice" && state.practice) {
         const guided = nextPracticeReply(state.practice, state.attemptCount, "", true, isLastPractice(state));
-        return finishPracticeItem(state, guided, null);
+        return { ...finishPracticeItem(state, guided, null), attemptCount: state.attemptCount + 1 };
       }
       return state;
     }

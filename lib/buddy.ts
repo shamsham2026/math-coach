@@ -116,10 +116,17 @@ export function plainText(value: string): string {
 
 /** HK primary long division starts from the highest place, never 個位. */
 export function fixDivisionOrder(value: string): string {
+  const neg = "(?:唔應該|唔好|唔係|不要|不可|唔|不|勿|別)";
   return value
-    .replace(/由個位(開始|起|嗰度)?/g, "由最高位（例如十位或百位）開始")
-    .replace(/從個位(開始)?/g, "由最高位（例如十位或百位）開始")
-    .replace(/先除個位/g, "先除最高位");
+    .replace(new RegExp(`(${neg})?由個位(?:開始|起|嗰度)?`, "g"), (match, prefix) =>
+      prefix ? match : "由最高位（例如十位或百位）開始",
+    )
+    .replace(new RegExp(`(${neg})?從個位(?:開始)?`, "g"), (match, prefix) =>
+      prefix ? match : "由最高位（例如十位或百位）開始",
+    )
+    .replace(new RegExp(`(${neg})?先除個位`, "g"), (match, prefix) =>
+      prefix ? match : "先除最高位",
+    );
 }
 
 export function cleanModelText(value: string): string {
@@ -192,15 +199,64 @@ function answerPhrase(value: string): string {
   return normalizeAnswer(value).replace(/[係是為]/g, "");
 }
 
+const CN_DIGITS: Record<string, number> = {
+  零: 0,
+  〇: 0,
+  一: 1,
+  二: 2,
+  兩: 2,
+  三: 3,
+  四: 4,
+  五: 5,
+  六: 6,
+  七: 7,
+  八: 8,
+  九: 9,
+};
+
+function parseChineseInt(raw: string): number | null {
+  if (!raw) return null;
+  if (raw in CN_DIGITS) return CN_DIGITS[raw] ?? null;
+  if (raw === "十") return 10;
+  const tensMatch = raw.match(/^([一二三四五六七八九])?十([一二三四五六七八九])?$/);
+  if (tensMatch) {
+    const tens = tensMatch[1] ? (CN_DIGITS[tensMatch[1]] ?? 0) : 1;
+    const ones = tensMatch[2] ? (CN_DIGITS[tensMatch[2]] ?? 0) : 0;
+    return tens * 10 + ones;
+  }
+  return null;
+}
+
+function chineseResultNumbers(text: string): string[] {
+  const found: string[] = [];
+  const pattern = /(?:答案|結果|等於|等如|計到|得出|商|餘數|積|和|差)\s*(?:係|是|為|=|＝)?\s*([零〇一二兩三四五六七八九十]{1,3})/g;
+  for (const match of text.matchAll(pattern)) {
+    const parsed = parseChineseInt(match[1] ?? "");
+    if (parsed !== null) found.push(String(parsed));
+  }
+  return found;
+}
+
 export function guideLeaksAnswer(text: string, answer: string, questionText: string): boolean {
   const phrase = answerPhrase(answer);
   if (!phrase) return false;
   const hay = answerPhrase(text);
-  if (!hay.includes(phrase)) return false;
-  const shortToken = phrase.length <= 2 || /^\d{1,3}$/.test(phrase);
-  const alreadyInQuestion = answerPhrase(questionText).includes(phrase);
-  if (shortToken && alreadyInQuestion) return /答案/.test(text);
-  return true;
+  if (hay.includes(phrase)) {
+    const shortToken = phrase.length <= 2 || /^\d{1,3}$/.test(phrase);
+    const alreadyInQuestion = answerPhrase(questionText).includes(phrase);
+    if (!shortToken || !alreadyInQuestion) return true;
+    const stateResult = /(?:答案|結果|等於|等如|計到|得出|商|餘數|積|和|差)\s*(?:係|是|為|=|＝)?/.test(text);
+    if (stateResult) return true;
+  }
+  const fraction = answer.normalize("NFKC").trim().match(/^(\d+)\s*\/\s*(\d+)$/);
+  if (fraction) {
+    const num = fraction[1];
+    const den = fraction[2];
+    if (new RegExp(`分子[^\\d]{0,6}${num}\\b`).test(text) && new RegExp(`分母[^\\d]{0,6}${den}\\b`).test(text)) {
+      return true;
+    }
+  }
+  return false;
 }
 
 function numbers(value: string): string[] {
@@ -211,7 +267,7 @@ function numbers(value: string): string[] {
 export function guideLeaksResult(text: string, answer: string, questionText: string): boolean {
   if (guideLeaksAnswer(text, answer, questionText)) return true;
   const inQuestion = new Set(numbers(questionText));
-  const inText = new Set(numbers(text));
+  const inText = new Set([...numbers(text), ...chineseResultNumbers(text)]);
   return numbers(answer).some((n) => !inQuestion.has(n) && inText.has(n));
 }
 
@@ -505,6 +561,7 @@ function shallowSteps(questionText: string): string[] {
   const first = nums[0];
   const second = nums[1];
   const seen = [...new Set(nums)];
+  const hasMathOperator = /[+＋\-－−×x*＊÷/]/.test(questionText);
   const steps = [
     first
       ? `我見到呢條題入面有 ${seen.join("、")} 呢幾個數字——先讀清楚題目問咩。第一個數字係 ${first}，啱唔啱？`
@@ -533,9 +590,9 @@ function shallowSteps(questionText: string): string[] {
     "條題最後要你求出咩——點解要先知所求？因為知道目標先會揀啱運算。用幾個字講就得，你覺得要求咩？",
     "而家只做第一步——點解唔一次做晒？因為一步步確認先唔會計錯。你會先做邊一步？",
     "用一個詞話我知：加、減、乘，定除——點解揀呢種運算？",
-    "望住條題，讀出第一個數字——點解先讀佢？係幾多？",
-    "再讀出下一個數字——點解兩個都要睇清？係幾多？",
-    "條題有冇加號、減號、乘號，定除號——點解符號可以話你知要做咩運算？",
+    hasMathOperator
+      ? "條題有冇加號、減號、乘號，定除號——點解符號可以話你知要做咩運算？"
+      : "條題講緊合埋、拿走、重複幾組，定平均分——點解件事決定咗要用邊種運算？",
     "你覺得條題要你計一個數，定寫兩樣嘢——點解要分清題目要求？",
   );
   return steps;
@@ -553,11 +610,39 @@ function uniqueLines(lines: string[], answer: string, questionText: string): str
   return kept;
 }
 
+/** Build a genuinely smaller/easier warm-up example when possible, never harder than the original. */
+function smallerExamplePrompt(questionText: string, answer: string): string | null {
+  const divided = questionText.match(/(\d+)\s*[÷/]\s*(\d+)/);
+  if (divided && /商|餘/.test(answer)) {
+    const divisor = Number(divided[2]);
+    if (divisor >= 2 && divisor <= 9) {
+      const easyDividend = divisor * 2 + 1;
+      if (easyDividend < Number(divided[1])) {
+        return `計算：${easyDividend}÷${divisor}＝？寫出商同餘數。`;
+      }
+    }
+  }
+  const plus = questionText.match(/(\d+)\s*[+＋]\s*(\d+)/);
+  if (plus && (Number(plus[1]) > 9 || Number(plus[2]) > 9)) {
+    return "3＋4＝？";
+  }
+  const minus = questionText.match(/(\d+)\s*[-－−]\s*(\d+)/);
+  if (minus && Number(minus[1]) > 10) {
+    return "9－4＝？";
+  }
+  const times = questionText.match(/(\d+)\s*[×x*＊]\s*(\d+)/i);
+  if (times && (Number(times[1]) > 5 || Number(times[2]) > 5)) {
+    return "2×3＝？";
+  }
+  const fallback = localPracticeSet(questionText, answer, 1)[0];
+  return fallback?.prompt ?? null;
+}
+
 /** Planned prompts first, then smaller questions. Each later line is easier to answer. */
 function exampleLine(plan: BuddyPlan): string | null {
-  const example = localPracticeSet(plan.questionText, plan.answer, 1)[0];
-  if (!example) return null;
-  return `試下另一組數字先：${example.prompt}你會計到咩？`;
+  const prompt = smallerExamplePrompt(plan.questionText, plan.answer);
+  if (!prompt) return null;
+  return `先用另一組數字熱身，唔會計入原題：${prompt}用同一個道理你會點做？`;
 }
 
 /**
@@ -615,12 +700,23 @@ function guideDepth(attemptsSoFar: number, kidText: string, asked: boolean): num
   return base;
 }
 
+function isSubStepReply(kidText: string, lastBuddyText: string): boolean {
+  const trimmed = kidText.trim();
+  if (!trimmed) return false;
+  if (/^(?:加|減|乘|除|加法|減法|乘法|除法|啱|唔啱|係|唔係|對|錯|有|冇|被除數|除數|分子|分母|個位|十位|百位|最高位|通分)$/.test(trimmed)) {
+    return true;
+  }
+  if (!lastBuddyText) return false;
+  return /第一個數字|第二個數字|邊個係被除數|邊個係除數|啱唔啱|係咪|定除|定減|定乘|邊一位/.test(lastBuddyText);
+}
+
 /**
  * Guess where a wrong answer went wrong, from the child's own numbers.
  * Only fires on confident, checkable patterns — otherwise null and the normal
  * encouragement lead is used. Never states the correct answer.
  */
-function diagnoseMistake(plan: BuddyPlan, kidText: string): string | null {
+function diagnoseMistake(plan: BuddyPlan, kidText: string, lastBuddyText = ""): string | null {
+  if (isSubStepReply(kidText, lastBuddyText)) return null;
   const given = numbers(kidText);
   if (given.length === 0) return null;
   const inQuestion = new Set(numbers(plan.questionText));
@@ -657,8 +753,11 @@ function isCloseToAnswer(plan: BuddyPlan, kidText: string): boolean {
  * Wrong-answer lead: encourage first, then name the likely slip (if one can be
  * guessed), then ask them to try again. The correct answer is never stated.
  */
-function wrongLead(plan: BuddyPlan, kidText: string, depth: number): string {
-  const diagnosis = diagnoseMistake(plan, kidText);
+function wrongLead(plan: BuddyPlan, kidText: string, depth: number, lastBuddyText = ""): string {
+  if (isSubStepReply(kidText, lastBuddyText)) {
+    return "好，我哋用呢步嘅線索睇落去：";
+  }
+  const diagnosis = diagnoseMistake(plan, kidText, lastBuddyText);
   if (diagnosis) return `肯試已經好叻，差少少咋。${diagnosis}`;
   if (depth <= 0) {
     if (isCloseToAnswer(plan, kidText)) return "好接近喇，差少少咋，再試下。";
@@ -668,7 +767,13 @@ function wrongLead(plan: BuddyPlan, kidText: string, depth: number): string {
   return "唔怕錯，我哋問淺少少，慢慢嚟，再試下。";
 }
 
-function guideText(plan: BuddyPlan, attemptsSoFar: number, kidText: string, asked: boolean): string {
+function guideText(
+  plan: BuddyPlan,
+  attemptsSoFar: number,
+  kidText: string,
+  asked: boolean,
+  lastBuddyText = "",
+): string {
   const depth = guideDepth(attemptsSoFar, kidText, asked);
   const lost = !asked && seemsLost(kidText);
   // A lost kid gets the smallest steps first, not the plan's own prompts.
@@ -686,7 +791,7 @@ function guideText(plan: BuddyPlan, attemptsSoFar: number, kidText: string, aske
     ? "唔識唔緊要，肯問已經好叻。我哋由最簡單嗰步開始。"
     : asked
       ? leadFor(depth, asked, explicitAsk)
-      : wrongLead(plan, kidText, depth);
+      : wrongLead(plan, kidText, depth, lastBuddyText);
   const reply = `${lead}${line}`;
   if (guideLeaksResult(reply, plan.answer, plan.questionText)) {
     return `${lead}${SAFE_PROMPTS[0]}`;
@@ -702,19 +807,31 @@ function praiseLine(attemptsSoFar = 0): string {
 }
 
 /** Keep asking until the answer is right. A miss only makes the next question smaller. */
-export function nextBuddyReply(plan: BuddyPlan, attemptsSoFar: number, kidText: string, askAnswer: boolean): BuddyReply {
+export function nextBuddyReply(
+  plan: BuddyPlan,
+  attemptsSoFar: number,
+  kidText: string,
+  askAnswer: boolean,
+  lastBuddyText = "",
+): BuddyReply {
   const asked = askAnswer || asksForAnswer(kidText);
   const correct = !asked && answerMatches(plan, kidText);
   if (correct) return { reply: praiseLine(attemptsSoFar), reveal: true, correct: true };
-  return { reply: guideText(plan, attemptsSoFar, kidText, asked), reveal: false, correct: false };
+  return { reply: guideText(plan, attemptsSoFar, kidText, asked, lastBuddyText), reveal: false, correct: false };
 }
 
 /**
  * A wrong answer always stays on the local ladder after early attempts.
  * Model text may be kept for attemptCount 0–GUIDE_MODEL_MAX_ATTEMPT when still safe.
  */
-export function settleGuide(plan: BuddyPlan, attemptsSoFar: number, kidText: string, modelText: string): BuddyReply {
-  const local = nextBuddyReply(plan, attemptsSoFar, kidText, false);
+export function settleGuide(
+  plan: BuddyPlan,
+  attemptsSoFar: number,
+  kidText: string,
+  modelText: string,
+  lastBuddyText = "",
+): BuddyReply {
+  const local = nextBuddyReply(plan, attemptsSoFar, kidText, false, lastBuddyText);
   if (local.correct || local.reveal) return local;
   const model = cleanModelText(modelText);
   const lost = seemsLost(kidText);

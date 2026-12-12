@@ -459,3 +459,17 @@ test("guideWithModel includes recentTurns context and practiceGuideWithModel gui
   assert.equal(practiceReply.reply.includes("1/2"), false);
   assert.match(practiceReply.reply, /同分母/);
 });
+
+test("typed question location failure explains region issue without claiming a photo error", async () => {
+  const { analyzeQuestionText } = await import("./vision-server");
+  const result = await analyzeQuestionText({
+    questionText: "23÷4＝？",
+    settings: { provider: "gemini", apiKey: "gem-key", baseUrl: "https://example.invalid", model: "m" },
+    fetchImpl: async () =>
+      new Response(JSON.stringify({ error: { code: 400, message: "User location is not supported for the API use." } }), {
+        status: 400,
+      }),
+  });
+  assert.match(result.detail ?? "", /地區/);
+  assert.equal((result.detail ?? "").includes("相片"), false);
+});

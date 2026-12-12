@@ -201,6 +201,8 @@ test("model text loses LaTeX and markdown, and long division starts from the hig
   assert.equal(cleanModelText("\\(91 \\div 8\\)"), "91 ÷ 8");
   assert.equal(/由個位/.test(cleanModelText("用直式由個位開始除")), false);
   assert.match(cleanModelText("用直式由個位開始除"), /最高位/);
+  assert.equal(cleanModelText("直式由最高位開始——點解唔由個位起？"), "直式由最高位開始——點解唔由個位起？");
+  assert.equal(cleanModelText("唔好由個位開始除"), "唔好由個位開始除");
 });
 
 test("SESSION_CLOSE is the hard-rule goodbye and CONTINUE_INVITE stays the offer-more line", () => {
@@ -326,4 +328,28 @@ test("settlePractice accepts a why-plus-ask reply and rejects non-questions or l
 
   const leaked = settlePractice(item, 0, "2", "商係 3，餘數係 2，明唔明？", false);
   assert.equal(/商 ?3|餘數 ?2/.test(leaked.reply), false);
+});
+
+test("guideLeaksResult catches same-number result, Chinese numerals, and split fractions", () => {
+  assert.equal(guideLeaksResult("結果等於 5，啱唔啱？", "5", "25 ÷ 5 = ?"), true);
+  assert.equal(guideLeaksResult("邊個係除數？係 25 定 5？", "5", "25 ÷ 5 = ?"), false);
+  assert.equal(guideLeaksResult("商係五，餘數係三，啱唔啱？", "商 5，餘數 3", "23÷4＝？"), true);
+  assert.equal(guideLeaksResult("我哋一齊分步睇。", "商 1，餘數 3", "23÷4＝？"), false);
+  assert.equal(guideLeaksResult("分子係 1，分母係 4，明唔明？", "1/4", "3/4 - 1/2 = ?"), true);
+});
+
+test("sub-step replies and smaller warm-up examples do not scold or get harder", () => {
+  assert.ok(division);
+  const conceptReply = nextBuddyReply(division, 0, "除法", false, "呢題係加、減、乘，定除？");
+  assert.equal(conceptReply.correct, false);
+  assert.equal(/題目畀你嘅|差少少/.test(conceptReply.reply), false);
+  assert.match(conceptReply.reply, /線索/);
+
+  const numberSubStep = nextBuddyReply(division, 0, "23", false, "邊個係被除數？");
+  assert.equal(/題目畀你嘅/.test(numberSubStep.reply), false);
+
+  const late = nextBuddyReply(division, 9, "9", false);
+  assert.match(late.reply, /另一組數字/);
+  assert.equal(/27÷4/.test(late.reply), false);
+  assert.match(late.reply, /9÷4/);
 });

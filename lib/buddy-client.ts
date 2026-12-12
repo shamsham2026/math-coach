@@ -21,7 +21,8 @@ export async function postBuddyGuide(options: {
   attemptCount: number;
   recentTurns?: ClientTurn[];
 }): Promise<BuddyReply> {
-  const local = nextBuddyReply(options.plan, options.attemptCount, options.kidText, false);
+  const lastBuddyText = options.recentTurns?.filter((turn) => turn.role === "buddy").at(-1)?.text ?? "";
+  const local = nextBuddyReply(options.plan, options.attemptCount, options.kidText, false, lastBuddyText);
   try {
     const response = await fetch("/api/buddy", {
       method: "POST",

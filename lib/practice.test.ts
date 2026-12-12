@@ -132,6 +132,9 @@ test("many wrong tries stay on the same question and get shallower", () => {
   assert.equal(asked.revealed, false);
   assert.equal(asked.stage, "guide");
   assert.equal(/商 5|餘數 3|答案係/.test(asked.turns.at(-1)?.text ?? ""), false);
+
+  const askedTwice = apply(asked, [{ type: "ASK_ANSWER" }]);
+  assert.notEqual(askedTwice.turns.at(-1)?.text, asked.turns.at(-1)?.text);
 });
 
 test("a right answer is confirmed without waiting for three tries", () => {
