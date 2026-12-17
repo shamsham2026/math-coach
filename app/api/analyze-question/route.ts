@@ -2,7 +2,7 @@ import { analyzeQuestionImage, normalizeMediaType, visionSettings } from "@/lib/
 import { sealPlan } from "@/lib/seal";
 import { VISION_READ_ERROR, type AnalyzeResult } from "@/lib/analyze-result";
 
-const MAX_ENCODED = 12_000_000;
+const MAX_ENCODED = 16_500_000;
 
 function json(result: AnalyzeResult, status = 200) {
   return Response.json(result, { status });
@@ -26,8 +26,9 @@ async function imageFromRequest(request: Request): Promise<{ bytes: Uint8Array; 
     const form = await request.formData();
     const file = form.get("image");
     if (!(file instanceof File)) return { questionText: "", error: VISION_READ_ERROR };
-    const mediaType = normalizeMediaType(file.type);
-    if (!mediaType) return { questionText: "", error: VISION_READ_ERROR };
+    const byName = /\.heic$/i.test(file.name) ? "image/heic" : /\.heif$/i.test(file.name) ? "image/heif" : "";
+    const mediaType = normalizeMediaType(file.type) ?? normalizeMediaType(byName);
+    if (!mediaType) return { questionText: "", error: VISION_READ_ERROR, detail: "相片格式唔支援。請用 JPG、PNG、WebP 或 HEIC。" };
     const bytes = new Uint8Array(await file.arrayBuffer());
     return { bytes, mediaType };
   }

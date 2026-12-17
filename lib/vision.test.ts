@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { SERVICE_UNAVAILABLE, TEXT_READ_ERROR, VISION_READ_ERROR } from "./analyze-result";
-import { analyzeQuestionImage, analyzeQuestionText, buddyTextPrompt, buddyVisionPrompt, generatePracticeItem, guidePrompt, guideWithModel, practiceGuidePrompt, practiceGuideWithModel, practiceOneMorePrompt, practiceSetPrompt, visionSettings } from "./vision-server";
+import { analyzeQuestionImage, analyzeQuestionText, buddyTextPrompt, buddyVisionPrompt, generatePracticeItem, guidePrompt, guideWithModel, normalizeMediaType, practiceGuidePrompt, practiceGuideWithModel, practiceOneMorePrompt, practiceSetPrompt, visionSettings } from "./vision-server";
 import { buddyFromModel, GUIDE_MODEL_MAX_ATTEMPT } from "./buddy";
 
 const settings = { apiKey: "test-key", baseUrl: "https://vision.example", model: "test-model" };
@@ -472,4 +472,10 @@ test("typed question location failure explains region issue without claiming a p
   });
   assert.match(result.detail ?? "", /地區/);
   assert.equal((result.detail ?? "").includes("相片"), false);
+});
+
+test("iPhone HEIC and HEIF photos are accepted for Gemini", () => {
+  assert.equal(normalizeMediaType("image/heic"), "image/heic");
+  assert.equal(normalizeMediaType("image/heif"), "image/heif");
+  assert.equal(normalizeMediaType("image/bmp"), null);
 });

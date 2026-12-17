@@ -44,9 +44,9 @@ export const GEMINI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta
 export const DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite";
 /** Gemini can be slow on a cold start. */
 export const MODEL_TIMEOUT_MS = 45_000;
-const MAX_BYTES = 8 * 1024 * 1024;
+const MAX_BYTES = 12 * 1024 * 1024;
 
-const ALLOWED_TYPES = new Set(["image/jpeg", "image/png", "image/webp", "image/gif"]);
+const ALLOWED_TYPES = new Set(["image/jpeg", "image/png", "image/webp", "image/gif", "image/heic", "image/heif"]);
 
 export type ModelProvider = "gemini" | "gateway";
 
@@ -468,8 +468,12 @@ export async function analyzeQuestionImage(options: {
 }): Promise<AnalyzeResult> {
   const settings = options.settings ?? visionSettings();
   const mediaType = normalizeMediaType(options.mediaType);
-  if (!mediaType || options.bytes.byteLength === 0 || options.bytes.byteLength > MAX_BYTES) {
-    return { questionText: "", error: VISION_READ_ERROR };
+  if (options.bytes.byteLength === 0) return { questionText: "", error: VISION_READ_ERROR };
+  if (!mediaType) {
+    return { questionText: "", error: VISION_READ_ERROR, detail: "相片格式唔支援。請用 JPG、PNG、WebP 或 HEIC。" };
+  }
+  if (options.bytes.byteLength > MAX_BYTES) {
+    return { questionText: "", error: VISION_READ_ERROR, detail: "相片太大。請揀細張啲再試。" };
   }
   if (!settings.apiKey) {
     return {

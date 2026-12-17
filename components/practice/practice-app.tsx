@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { postAnalyzeQuestion, postAnalyzeText } from "@/lib/analyze-client";
+import { preparePhotoForUpload } from "@/lib/prepare-photo";
 import { SERVICE_UNAVAILABLE, TEXT_READ_ERROR, VISION_READ_ERROR } from "@/lib/analyze-result";
 import { visibleUncheckedCount, type SessionEvent } from "@/lib/machine";
 import {
@@ -18,7 +19,7 @@ import { HubScreen } from "./hub-screen";
 import { UploadScreen } from "./upload-screen";
 import { touchButtonClass } from "./select-tile";
 
-const PHOTO_LIMIT = 12 * 1024 * 1024;
+const PHOTO_LIMIT = 25 * 1024 * 1024;
 
 function isImageFile(file: File): boolean {
   if (file.type.startsWith("image/")) return true;
@@ -87,10 +88,6 @@ export function PracticeApp() {
         return;
       }
       releasePhoto();
-      const url = URL.createObjectURL(file);
-      photoUrlRef.current = url;
-      setPhotoUrl(url);
-      setPhotoPreviewFailed(false);
       setPhotoMessage(null);
       setPhotoDetail(null);
       setAnalyzing(true);
@@ -98,7 +95,17 @@ export function PracticeApp() {
 
       void (async () => {
         try {
-          const result = await postAnalyzeQuestion(file);
+          const prepared = await preparePhotoForUpload(file);
+          if (seq !== analyzeSeq.current) return;
+          if (prepared.size > 12 * 1024 * 1024) {
+            setPhotoMessage("張相太大喇，揀細張啲。");
+            return;
+          }
+          const url = URL.createObjectURL(prepared);
+          photoUrlRef.current = url;
+          setPhotoUrl(url);
+          setPhotoPreviewFailed(false);
+          const result = await postAnalyzeQuestion(prepared);
           if (seq !== analyzeSeq.current) return;
           if (result.error || !result.plan) {
             setPhotoMessage(result.error || VISION_READ_ERROR);
